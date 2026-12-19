@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { canCloseFromStatus, shouldCloseTab, statusAfterSave } from "../src/lib/close-policy";
+import type { SaveResult } from "../src/lib/types";
+
+const confirmed: SaveResult = {
+  confirmed: true,
+  timedOut: false,
+  cancelled: false,
+  failed: false,
+  alreadySaved: false,
+};
+
+describe("close policy", () => {
+  it("closes only after a confirmed save when auto-close is on", () => {
+    expect(
+      shouldCloseTab({
+        saveConfirmed: true,
+        autoClose: true,
+        cancelled: false,
+        timedOut: false,
+        failed: false,
+      }),
+    ).toBe(true);
+  });
+
+  it("never closes a failed tab", () => {
+    expect(
+      shouldCloseTab({
+        saveConfirmed: false,
+        autoClose: true,
+        cancelled: false,
+        timedOut: false,
+        failed: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("never closes a timed-out tab, even if some other flag looks optimistic", () => {
+    expect(
+      shouldCloseTab({
+        saveConfirmed: true,
+        autoClose: true,
+        cancelled: false,
+        timedOut: true,
+        failed: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("never closes a cancelled tab", () => {
+    expect(
+      shouldCloseTab({
+        saveConfirmed: true,
+        autoClose: true,
+        cancelled: true,
+        timedOut: false,
+        failed: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("keeps the tab open when auto-close is off", () => {
+    expect(
+      shouldCloseTab({
+        saveConfirmed: true,
+        autoClose: false,
+        cancelled: false,
+        timedOut: false,
+        failed: false,
+      }),
+    ).toBe(false);
+    expect(statusAfterSave(confirmed, false, false)).toBe("saved-kept");
+  });
+
+  it("marks failed and cancelled statuses as not closeable", () => {
+    expect(canCloseFromStatus("failed-kept")).toBe(false);
+    expect(canCloseFromStatus("cancelled-kept")).toBe(false);
+    expect(canCloseFromStatus("queued")).toBe(false);
+    expect(canCloseFromStatus("saving")).toBe(false);
+    expect(canCloseFromStatus("saved-closed")).toBe(true);
+  });
+});

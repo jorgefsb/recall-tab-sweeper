@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Recall Tab Sweeper</title>
+    <link rel="stylesheet" href="../ui/shared.css" />
+    <style>
+      html,
+      body {
+        width: 360px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div>
+        <div class="kicker">Unitario</div>
+        <h1>Recall Tab Sweeper</h1>
+      </div>
+      <p class="tiny" id="active-tab">Checking the active tab…</p>
+      <button class="btn primary" id="save-active">Save this tab</button>
+      <label class="toggle">
+        <input type="checkbox" id="close-after-save" />
+        <span>Close tab after saving</span>
+      </label>
+      <div class="banner" id="result" hidden></div>
+      <hr style="border: 0; border-top: 1px solid var(--line); margin: 4px 0" />
+      <div>
+        <div class="kicker">En bloque</div>
+        <h2 style="margin-top: 6px">Tab Sweeper</h2>
+        <p class="tiny">
+          Batch runs in the side panel so it keeps going if this popup closes.
+        </p>
+      </div>
+      <button class="btn" id="open-sweeper">Open Tab Sweeper</button>
+      <button class="btn ghost" id="open-settings">Settings</button>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

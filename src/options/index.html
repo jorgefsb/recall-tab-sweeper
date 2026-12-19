@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Recall Tab Sweeper Settings</title>
+    <link rel="stylesheet" href="../ui/shared.css" />
+    <style>
+      body {
+        max-width: 720px;
+        margin: 0 auto;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div>
+        <div class="kicker">Settings</div>
+        <h1>Recall Tab Sweeper</h1>
+      </div>
+
+      <section class="banner">
+        <h2>How saves are confirmed</h2>
+        <p>
+          Recall’s official REST API is <strong>read-only</strong>. This extension never pretends a
+          save succeeded. It drives Recall’s own <strong>Add Content</strong> flow in your signed-in
+          <code>app.getrecall.ai</code> / <code>app.recall.it</code> tab, then (when a key is set)
+          polls <code>GET /cards?source_url_contains=</code> until the card appears.
+        </p>
+      </section>
+
+      <section class="field">
+        <h2>Recall API key (recommended)</h2>
+        <p class="tiny">
+          Create a key in Recall: Settings → API &amp; MCP. It starts with <code>sk_</code>. Stored
+          only in this browser profile (<code>chrome.storage.local</code>), never synced, never
+          committed.
+        </p>
+        <input type="password" id="api-key" placeholder="sk_…" autocomplete="off" />
+        <div class="row">
+          <button class="btn primary" id="save-key">Save key</button>
+          <button class="btn" id="test-key">Test key</button>
+          <button class="btn ghost" id="clear-key">Remove key</button>
+        </div>
+        <p class="tiny" id="key-status">No key saved.</p>
+      </section>
+
+      <label class="toggle">
+        <input type="checkbox" id="close-active" />
+        <span>Single-tab mode: close the tab after a confirmed save</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="auto-close-batch" />
+        <span>Batch mode: auto-close each tab after a confirmed save</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="skip-pinned" />
+        <span>Skip pinned tabs by default</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="ui-only" />
+        <span>Allow UI-only confirmation if no API key is set (weaker; still never fakes success)</span>
+      </label>
+
+      <div class="field">
+        <label for="pacing">Pacing between tabs (ms)</label>
+        <input type="number" id="pacing" min="750" max="15000" step="250" />
+      </div>
+      <div class="field">
+        <label for="timeout">Save timeout per tab (ms)</label>
+        <input type="number" id="timeout" min="15000" max="180000" step="5000" />
+      </div>
+      <button class="btn primary" id="save-settings">Save settings</button>
+      <div class="banner" id="message" hidden></div>
+
+      <section>
+        <h2>Keyboard shortcuts</h2>
+        <p class="tiny">
+          Default: <strong>Alt+Shift+S</strong> saves the active tab.
+          <strong>Alt+Shift+W</strong> opens the sweeper. Change them at
+          <code>chrome://extensions/shortcuts</code> or <code>edge://extensions/shortcuts</code>.
+          Recall’s own extension uses Alt+S — this one stays out of the way.
+        </p>
+      </section>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

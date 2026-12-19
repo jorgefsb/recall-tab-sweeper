@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Tab Sweeper</title>
+    <link rel="stylesheet" href="../ui/shared.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <div>
+        <div class="kicker">En bloque</div>
+        <h1>Tab Sweeper</h1>
+        <p class="tiny">Saves one tab at a time through Recall. Failed tabs stay open.</p>
+      </div>
+
+      <label class="toggle">
+        <input type="checkbox" id="all-windows" />
+        <span>Include all windows</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="skip-pinned" checked />
+        <span>Skip pinned tabs</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="auto-close" checked />
+        <span>Auto-close each tab after confirmed save</span>
+      </label>
+
+      <div class="row spread">
+        <span class="tiny" id="count">0 tabs</span>
+        <div class="row">
+          <button class="btn ghost" id="select-all">Select all</button>
+          <button class="btn ghost" id="select-none">Deselect all</button>
+        </div>
+      </div>
+
+      <div class="list" id="tab-list"></div>
+
+      <div class="field">
+        <label class="tiny" for="pacing">Pacing delay (ms)</label>
+        <input type="number" id="pacing" min="750" max="15000" step="250" />
+      </div>
+
+      <button class="btn primary" id="start">Start sweep</button>
+      <div class="row">
+        <button class="btn" id="pause">Pause</button>
+        <button class="btn" id="resume">Resume</button>
+        <button class="btn danger" id="cancel">Cancel</button>
+      </div>
+      <button class="btn" id="retry">Retry failed</button>
+
+      <div class="progress" aria-hidden="true"><span id="bar"></span></div>
+      <p class="tiny" id="summary">Idle</p>
+      <div class="list" id="progress-list"></div>
+      <div class="banner" id="message" hidden></div>
+      <button class="btn ghost" id="open-settings">Settings & API key</button>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
