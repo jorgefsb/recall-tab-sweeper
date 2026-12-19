@@ -33,7 +33,7 @@ async function ensureRecallAppTab(): Promise<chrome.tabs.Tab> {
     return chrome.tabs.get(existing.id);
   }
   const created = await chrome.tabs.create({ url: RECALL_APP_URLS[0], active: true });
-  if (!created.id) throw new Error("Could not open the Recall web app.");
+  if (!created.id) throw new Error("No se pudo abrir Recall en el navegador.");
   await waitForTabComplete(created.id, 30_000);
   return chrome.tabs.get(created.id);
 }
@@ -44,7 +44,6 @@ async function sendSaveToRecallApp(
   timeoutMs: number,
 ): Promise<{ ok: boolean; outcome?: string; detail?: string; error?: string }> {
   const deadline = Date.now() + 8_000;
-  let lastError = "Recall app tab did not respond.";
   while (Date.now() < deadline) {
     try {
       const response = await chrome.tabs.sendMessage(tabId, {
@@ -53,12 +52,11 @@ async function sendSaveToRecallApp(
         timeoutMs,
       });
       return response as { ok: boolean; outcome?: string; detail?: string; error?: string };
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : String(error);
+    } catch {
       await new Promise((r) => setTimeout(r, 250));
     }
   }
-  return { ok: false, error: lastError };
+  return { ok: false, error: "La pestaña de Recall no respondió." };
 }
 
 export async function saveUrlThroughRecall(
@@ -75,7 +73,7 @@ export async function saveUrlThroughRecall(
       cancelled: false,
       failed: true,
       alreadySaved: false,
-      error: "This URL cannot be saved (internal or Recall app page).",
+      error: "No se pueden guardar páginas internas del navegador ni de Recall.",
     };
   }
 
@@ -114,7 +112,7 @@ export async function saveUrlThroughRecall(
       cancelled: false,
       failed: true,
       alreadySaved: false,
-      error: "Add a Recall API key in Settings so saves can be verified. The official API is read-only and is used only to confirm.",
+      error: "Agrega una llave de API de Recall en Configuración para verificar cada guardado. La API solo permite consultas.",
     };
   }
 
@@ -125,7 +123,7 @@ export async function saveUrlThroughRecall(
       cancelled: true,
       failed: false,
       alreadySaved: false,
-      error: "Cancelled",
+      error: "Se canceló el guardado.",
     };
   }
 
@@ -139,7 +137,7 @@ export async function saveUrlThroughRecall(
       cancelled: false,
       failed: true,
       alreadySaved: false,
-      error: "Could not open the Recall web app.",
+      error: "No se pudo abrir Recall en el navegador.",
     };
   }
 
@@ -156,7 +154,7 @@ export async function saveUrlThroughRecall(
       cancelled: true,
       failed: false,
       alreadySaved: false,
-      error: "Cancelled",
+      error: "Se canceló el guardado.",
     };
   }
 
@@ -170,7 +168,7 @@ export async function saveUrlThroughRecall(
       cancelled: false,
       failed: true,
       alreadySaved: false,
-      error: ui.detail || ui.error || "Sign in to Recall in this browser profile first.",
+      error: ui.detail || ui.error || "Primero inicia sesión en Recall en este perfil del navegador.",
     };
   }
 
@@ -189,7 +187,7 @@ export async function saveUrlThroughRecall(
         cancelled: true,
         failed: false,
         alreadySaved: false,
-        error: "Cancelled",
+        error: "Se canceló el guardado.",
       };
     }
     if (polled.card) {
@@ -209,8 +207,8 @@ export async function saveUrlThroughRecall(
       failed: true,
       alreadySaved: false,
       error: polled.timedOut
-        ? "Timed out waiting for Recall's API to show the new card. Tab kept open."
-        : "Recall's API did not confirm this URL was saved. Tab kept open.",
+        ? "Se agotó el tiempo de espera sin que apareciera la tarjeta en la API de Recall. La pestaña sigue abierta."
+        : "La API de Recall no confirmó que se guardara esta dirección. La pestaña sigue abierta.",
     };
   }
 
@@ -230,6 +228,6 @@ export async function saveUrlThroughRecall(
     cancelled: false,
     failed: true,
     alreadySaved: false,
-    error: ui.detail || ui.error || "Recall did not confirm the save. Tab kept open.",
+    error: ui.detail || ui.error || "Recall no confirmó el guardado. La pestaña sigue abierta.",
   };
 }

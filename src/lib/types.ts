@@ -109,17 +109,17 @@ export const TIMEOUT_MAX_MS = 180_000;
 export function statusLabel(status: SweepItemStatus): string {
   switch (status) {
     case "queued":
-      return "Queued";
+      return "En espera";
     case "saving":
-      return "Saving to Recall";
+      return "Guardando en Recall";
     case "saved-closed":
-      return "Saved & Closed";
+      return "Guardada y cerrada";
     case "saved-kept":
-      return "Saved (kept open)";
+      return "Guardada, sigue abierta";
     case "failed-kept":
-      return "Failed — kept open";
+      return "Falló, sigue abierta";
     case "cancelled-kept":
-      return "Cancelled — kept open";
+      return "Cancelada, sigue abierta";
     default: {
       const _never: never = status;
       return _never;

@@ -32,7 +32,7 @@ async function boot(): Promise<void> {
     type: "GET_API_KEY_PRESENT",
   });
   const status = document.getElementById("key-status") as HTMLParagraphElement;
-  status.textContent = present.ok && present.present ? "A key is saved in this browser." : "No key saved.";
+  status.textContent = present.ok && present.present ? "Hay una llave guardada en este navegador." : "No hay una llave guardada.";
 }
 
 async function saveSettings(): Promise<void> {
@@ -53,7 +53,7 @@ async function saveSettings(): Promise<void> {
     saveTimeoutMs: Number((document.getElementById("timeout") as HTMLInputElement).value),
   };
   const saved = await send<ExtensionResponse>({ type: "SAVE_SETTINGS", settings });
-  setMessage(saved.ok ? "Settings saved." : saved.error, saved.ok ? "ok" : "fail");
+  setMessage(saved.ok ? "Se guardó la configuración." : saved.error, saved.ok ? "ok" : "fail");
 }
 
 document.getElementById("save-settings")?.addEventListener("click", () => {
@@ -62,13 +62,13 @@ document.getElementById("save-settings")?.addEventListener("click", () => {
 document.getElementById("save-key")?.addEventListener("click", async () => {
   const apiKey = (document.getElementById("api-key") as HTMLInputElement).value;
   const result = await send<ExtensionResponse>({ type: "SET_API_KEY", apiKey });
-  setMessage(result.ok ? "API key saved in this browser only." : result.error, result.ok ? "ok" : "fail");
+  setMessage(result.ok ? "La llave de API se guardó solo en este navegador." : result.error, result.ok ? "ok" : "fail");
   await boot();
 });
 document.getElementById("clear-key")?.addEventListener("click", async () => {
   await send({ type: "SET_API_KEY", apiKey: "" });
   (document.getElementById("api-key") as HTMLInputElement).value = "";
-  setMessage("API key removed.", "ok");
+  setMessage("Se quitó la llave de API.", "ok");
   await boot();
 });
 document.getElementById("test-key")?.addEventListener("click", async () => {
@@ -81,7 +81,7 @@ document.getElementById("test-key")?.addEventListener("click", async () => {
   }
   const count = "cardCount" in result ? result.cardCount : undefined;
   setMessage(
-    typeof count === "number" ? `Key works. Recall currently has ${count} cards.` : "Key works.",
+    typeof count === "number" ? `La llave funciona. Tarjetas en Recall: ${count}.` : "La llave funciona.",
     "ok",
   );
 });

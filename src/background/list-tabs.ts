@@ -16,7 +16,7 @@ export async function listCandidateTabs(options: {
         id: tab.id as number,
         windowId: tab.windowId,
         url: tab.url ?? "",
-        title: tab.title || tab.url || "Untitled",
+        title: tab.title || tab.url || "Sin título",
         pinned: Boolean(tab.pinned),
         favIconUrl: tab.favIconUrl,
         savable: classified.savable,

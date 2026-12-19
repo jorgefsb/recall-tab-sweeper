@@ -134,7 +134,7 @@ export interface WebSaveProgress {
 
 /**
  * Drive Recall's documented in-app Add Content flow (paste one URL).
- * Confirmation is inferred only from Recall's own UI copy — never invented.
+ * Confirmation is inferred only from Recall's own UI copy, never invented.
  */
 export async function runAddContentFlow(
   doc: Document,
@@ -169,30 +169,30 @@ export async function runAddContentFlow(
   if (isSignedOut(doc, href)) {
     return {
       outcome: "signed-out",
-      detail: "Sign in to Recall at app.getrecall.ai (or app.recall.it) in this browser profile.",
+      detail: "Inicia sesión en app.getrecall.ai o app.recall.it con este perfil del navegador.",
     };
   }
 
-  const addButton = await wait("Looking for Add Content", () => findAddButton(doc));
+  const addButton = await wait("Buscando el botón para agregar contenido", () => findAddButton(doc));
   if (!addButton) {
     if (isSignedOut(doc, href)) {
       return {
         outcome: "signed-out",
-        detail: "Sign in to Recall at app.getrecall.ai (or app.recall.it) in this browser profile.",
+        detail: "Inicia sesión en app.getrecall.ai o app.recall.it con este perfil del navegador.",
       };
     }
     return {
       outcome: "unknown",
-      detail: "Couldn't find Recall's Add button. Open app.getrecall.ai, stay signed in, and try again.",
+      detail: "No se encontró el botón para agregar contenido. Abre app.getrecall.ai, inicia sesión y vuelve a intentarlo.",
     };
   }
   addButton.click();
 
-  const field = await wait("Waiting for URL field", () => findUrlField(doc));
+  const field = await wait("Esperando el campo de dirección", () => findUrlField(doc));
   if (!field) {
     return {
       outcome: "unknown",
-      detail: "Couldn't find the Add Content URL field. Is the Recall app fully loaded?",
+      detail: "No se encontró el campo para pegar la dirección. Espera a que Recall termine de cargar y vuelve a intentarlo.",
     };
   }
   field.focus();
@@ -205,20 +205,26 @@ export async function runAddContentFlow(
     field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   }
 
-  options.onProgress?.({ step: "Waiting for Recall to confirm" });
+  options.onProgress?.({ step: "Esperando la confirmación de Recall" });
   while (now() < deadline) {
     if (options.isCancelled?.()) {
-      return { outcome: "error", detail: "Cancelled before Recall confirmed the save." };
+      return { outcome: "error", detail: "Se canceló la operación antes de que Recall confirmara el guardado." };
     }
     const outcome = interpretOutcome(doc.body.innerText || "");
     if (outcome === "saved" || outcome === "duplicate" || outcome === "error" || outcome === "signed-out") {
-      return { outcome, detail: outcome };
+      const detail = {
+        saved: "Guardada en Recall.",
+        duplicate: "Ya estaba en Recall.",
+        error: "Recall no pudo guardar esta dirección.",
+        "signed-out": "Inicia sesión en Recall y vuelve a intentarlo.",
+      };
+      return { outcome, detail: detail[outcome] };
     }
     await sleep(300);
   }
 
   return {
     outcome: "unknown",
-    detail: "Recall did not confirm the save before the timeout. The tab was not closed.",
+    detail: "Se agotó el tiempo de espera sin que Recall confirmara el guardado. La pestaña sigue abierta.",
   };
 }

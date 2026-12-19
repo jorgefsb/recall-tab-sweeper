@@ -55,4 +55,30 @@ describe("Recall API verification", () => {
     });
     expect(missing).toBeNull();
   });
+
+  it.each([
+    ["ignores old cards until timeout", "2026-01-01T09:59:59Z", false],
+    ["confirms a new card on the next poll", "2026-01-01T10:00:01Z", true],
+    ["accepts an equivalent UTC offset", "2026-01-01T10:00:00+00:00", true],
+    ["rejects a later local time before the cutoff", "2026-01-01T11:00:00+02:00", false],
+    ["falls back to string comparison", "0000-invalid", false],
+  ] as const)("%s", async (_, created_at, expected) => {
+    const pageUrl = "https://example.com/post";
+    const old = { id: "old", source_url: pageUrl, created_at: "2025-12-31T23:00:00Z" };
+    const candidate = { id: "candidate", source_url: pageUrl, created_at };
+    let time = 0;
+    let calls = 0;
+    const result = await pollForCard({
+      pageUrl,
+      apiKey: "sk_testkey_value",
+      notBeforeIso: "2026-01-01T10:00:00Z",
+      timeoutMs: 300,
+      intervalMs: 100,
+      now: () => time,
+      sleep: async (ms) => { time += ms; },
+      fetchImpl: async () => jsonResponse({ results: ++calls === 1 ? [old] : [old, candidate] }),
+    });
+    expect(calls).toBe(expected ? 2 : 3);
+    expect(result).toEqual({ card: expected ? candidate : null, timedOut: !expected, cancelled: false });
+  });
 });

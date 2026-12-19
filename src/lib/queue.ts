@@ -85,14 +85,14 @@ export async function runSequentialSweep(
     let result: SaveResult;
     try {
       result = await deps.save(item);
-    } catch (error) {
+    } catch {
       result = {
         confirmed: false,
         timedOut: false,
         cancelled: deps.isCancelled(),
         failed: true,
         alreadySaved: false,
-        error: error instanceof Error ? error.message : String(error),
+        error: "No se pudo completar la operación. Vuelve a intentarlo.",
       };
     }
 
@@ -115,12 +115,10 @@ export async function runSequentialSweep(
       try {
         await deps.closeTab(item.tabId);
         closed = true;
-      } catch (error) {
+      } catch {
         result = {
           ...result,
-          error: `Saved, but the tab could not be closed: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
+          error: "Se guardó en Recall, pero no se pudo cerrar la pestaña.",
         };
       }
     }
@@ -154,7 +152,7 @@ function markRemainingCancelled(state: RunnerState, fromIndex: number): void {
   for (let i = fromIndex; i < state.items.length; i += 1) {
     if (state.items[i].status === "queued" || state.items[i].status === "saving") {
       state.items[i].status = "cancelled-kept";
-      state.items[i].error = "Cancelled — tab kept open";
+      state.items[i].error = "Se canceló el guardado. La pestaña sigue abierta.";
     }
   }
 }

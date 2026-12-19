@@ -14,7 +14,7 @@ let settings: Settings | null = null;
 
 function $(id: string): HTMLElement {
   const el = document.getElementById(id);
-  if (!el) throw new Error(`Missing #${id}`);
+  if (!el) throw new Error(`Falta el elemento #${id}`);
   return el;
 }
 
@@ -37,7 +37,7 @@ function renderTabs(): void {
     box.addEventListener("change", () => {
       if (box.checked) selected.add(tab.id);
       else selected.delete(tab.id);
-      $("count").textContent = `${selected.size} selected / ${listed.length} tabs`;
+      $("count").textContent = `Selección: ${selected.size} de ${listed.length}`;
     });
     const icon = document.createElement("img");
     icon.alt = "";
@@ -48,11 +48,11 @@ function renderTabs(): void {
     title.title = tab.url;
     const pin = document.createElement("div");
     pin.className = "tiny";
-    pin.textContent = tab.pinned ? "pinned" : "";
+    pin.textContent = tab.pinned ? "Fijada" : "";
     row.append(box, icon, title, pin);
     list.append(row);
   }
-  $("count").textContent = `${selected.size} selected / ${listed.length} tabs`;
+  $("count").textContent = `Selección: ${selected.size} de ${listed.length}`;
 }
 
 function renderProgress(state: RunnerState): void {
@@ -68,7 +68,7 @@ function renderProgress(state: RunnerState): void {
     const title = document.createElement("div");
     title.className = "title";
     title.textContent = item.title;
-    title.title = item.error ? `${item.url} — ${item.error}` : item.url;
+    title.title = item.error ? `${item.url}. ${item.error}` : item.url;
     const status = document.createElement("div");
     status.className = `status ${item.status}`;
     status.textContent = statusLabel(item.status);
@@ -81,20 +81,20 @@ function renderProgress(state: RunnerState): void {
   ($("bar") as HTMLElement).style.width = `${Math.round((done / total) * 100)}%`;
   $("summary").textContent =
     state.status === "idle" && state.items.length === 0
-      ? "Idle"
-      : `${statusWord(state.status)} · ${counts["saved-closed"] + counts["saved-kept"]} saved · ${counts["failed-kept"]} failed · ${counts.queued + counts.saving} remaining`;
+      ? "En espera"
+      : `${statusWord(state.status)} · ${counts["saved-closed"] + counts["saved-kept"]} guardadas · ${counts["failed-kept"]} fallidas · ${counts.queued + counts.saving} pendientes`;
 }
 
 function statusWord(status: RunnerState["status"]): string {
   switch (status) {
     case "idle":
-      return "Idle";
+      return "En espera";
     case "running":
-      return "Running";
+      return "En curso";
     case "paused":
-      return "Paused";
+      return "En pausa";
     case "cancelling":
-      return "Cancelling";
+      return "Cancelando";
     default: {
       const _never: never = status;
       return _never;
@@ -159,7 +159,7 @@ async function onStart(): Promise<void> {
     setMessage(response.error, "fail");
     return;
   }
-  setMessage("Sweep started. This panel can stay open; closing the popup is fine.", "ok");
+  setMessage("La limpieza comenzó. Puedes cerrar la ventana emergente.", "ok");
   if ("state" in response && response.state) renderProgress(response.state);
 }
 

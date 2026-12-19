@@ -18,12 +18,12 @@ async function refreshActiveTab(): Promise<void> {
   const button = document.getElementById("save-active") as HTMLButtonElement;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.url) {
-    label.textContent = "No active tab.";
+    label.textContent = "No hay una pestaña activa.";
     button.disabled = true;
     return;
   }
   if (!isSavableUrl(tab.url)) {
-    label.textContent = `Can't save: ${tab.title || tab.url}`;
+    label.textContent = `No se puede guardar: ${tab.title || tab.url}`;
     button.disabled = true;
     return;
   }
@@ -53,7 +53,7 @@ async function onToggle(event: Event): Promise<void> {
 async function onSave(): Promise<void> {
   const button = document.getElementById("save-active") as HTMLButtonElement;
   button.disabled = true;
-  setResult("Saving to Recall…", "warn");
+  setResult("Guardando en Recall…", "warn");
   const response = await send<ExtensionResponse>({ type: "SAVE_ACTIVE" });
   if (!response.ok) {
     setResult(response.error, "fail");
@@ -62,11 +62,11 @@ async function onSave(): Promise<void> {
     return;
   }
   if ("closed" in response && response.closed) {
-    setResult("Saved and closed.", "ok");
+    setResult("Guardada y cerrada.", "ok");
   } else {
     const alreadySaved = "alreadySaved" in response && Boolean(response.alreadySaved);
     setResult(
-      alreadySaved ? "Already in Recall. Tab kept open." : "Saved. Tab kept open.",
+      alreadySaved ? "Ya estaba en Recall. La pestaña sigue abierta." : "Guardada. La pestaña sigue abierta.",
       "ok",
     );
   }

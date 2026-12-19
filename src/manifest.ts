@@ -3,9 +3,9 @@ import { defineManifest } from "@crxjs/vite-plugin";
 export default defineManifest({
   manifest_version: 3,
   name: "Recall Tab Sweeper",
-  version: "1.0.0",
+  version: "1.1.0",
   description:
-    "Save open tabs through Recall one by one and close them only after Recall confirms the save.",
+    "Guarda tus pestañas una por una en Recall y ciérralas solo cuando Recall confirme que se guardaron.",
   minimum_chrome_version: "116",
   icons: {
     "16": "icons/icon16.png",
@@ -40,7 +40,7 @@ export default defineManifest({
       run_at: "document_idle",
     },
   ],
-  permissions: ["tabs", "storage", "sidePanel", "alarms", "scripting"],
+  permissions: ["tabs", "storage", "sidePanel", "alarms"],
   host_permissions: [
     "https://app.getrecall.ai/*",
     "https://app.recall.it/*",
@@ -53,14 +53,14 @@ export default defineManifest({
         default: "Alt+Shift+S",
         mac: "Alt+Shift+S",
       },
-      description: "Save the active tab to Recall (close it if that toggle is on)",
+      description: "Guardar la pestaña activa en Recall y cerrarla si esa opción está activada",
     },
     "open-sweeper": {
       suggested_key: {
         default: "Alt+Shift+W",
         mac: "Alt+Shift+W",
       },
-      description: "Open the Tab Sweeper side panel",
+      description: "Abrir el panel lateral de Recall Tab Sweeper",
     },
   },
 });

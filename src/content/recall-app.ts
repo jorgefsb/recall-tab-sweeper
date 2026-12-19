@@ -17,12 +17,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         detail: result.detail,
       });
     })
-    .catch((error: unknown) => {
+    .catch(() => {
       sendResponse({
         ok: false,
         outcome: "error" as const,
-        detail: error instanceof Error ? error.message : String(error),
-        error: error instanceof Error ? error.message : String(error),
+        detail: "No se pudo completar la operación. Vuelve a intentarlo.",
+        error: "No se pudo completar la operación. Vuelve a intentarlo.",
       });
     });
 

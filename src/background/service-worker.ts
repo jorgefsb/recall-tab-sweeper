@@ -39,7 +39,7 @@ async function setBadge(state: RunnerState): Promise<void> {
     await chrome.action.setBadgeText({ text: "" });
     return;
   }
-  await chrome.action.setBadgeBackgroundColor({ color: "#4d8dff" });
+  await chrome.action.setBadgeBackgroundColor({ color: "#F97316" });
   await chrome.action.setBadgeText({ text: String(remaining) });
 }
 
@@ -56,10 +56,10 @@ async function saveActiveTab(): Promise<ExtensionResponse> {
   const settings = await loadSettings();
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id || !tab.url) {
-    return { ok: false, error: "No active tab to save." };
+    return { ok: false, error: "No hay una pestaña activa para guardar." };
   }
   if (!isSavableUrl(tab.url)) {
-    return { ok: false, error: "This tab cannot be saved (internal or Recall app page)." };
+    return { ok: false, error: "No se pueden guardar páginas internas del navegador ni de Recall." };
   }
 
   const result = await saveUrlThroughRecall(tab.url);
@@ -76,18 +76,16 @@ async function saveActiveTab(): Promise<ExtensionResponse> {
     try {
       await closeTabSafe(tab.id);
       closed = true;
-    } catch (error) {
+    } catch {
       return {
         ok: false,
-        error: `Saved, but the tab could not be closed: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        error: "Se guardó en Recall, pero no se pudo cerrar la pestaña.",
       };
     }
   }
 
   if (!result.confirmed) {
-    return { ok: false, error: result.error || "Recall did not confirm the save. Tab kept open." };
+    return { ok: false, error: result.error || "Recall no confirmó el guardado. La pestaña sigue abierta." };
   }
 
   return { ok: true, tab, closed, alreadySaved: result.alreadySaved, cardId: result.cardId };
@@ -95,7 +93,7 @@ async function saveActiveTab(): Promise<ExtensionResponse> {
 
 async function startSweep(items: SweepItem[], autoClose: boolean): Promise<ExtensionResponse> {
   if (running) {
-    return { ok: false, error: "A sweep is already running. Pause or cancel it first." };
+    return { ok: false, error: "Ya hay una limpieza en curso. Primero ponla en pausa o cancélala." };
   }
   const queued = items.filter((item) => isSavableUrl(item.url)).map((item) => ({
     ...item,
@@ -103,7 +101,7 @@ async function startSweep(items: SweepItem[], autoClose: boolean): Promise<Exten
     error: undefined,
   }));
   if (queued.length === 0) {
-    return { ok: false, error: "No savable tabs selected." };
+    return { ok: false, error: "Selecciona al menos una pestaña que se pueda guardar." };
   }
 
   const settings = await loadSettings();
@@ -111,7 +109,7 @@ async function startSweep(items: SweepItem[], autoClose: boolean): Promise<Exten
   if (!apiKey && !settings.allowUiOnlyConfirmation) {
     return {
       ok: false,
-      error: "Add a Recall API key in Settings before sweeping. It is used to verify each save.",
+      error: "Antes de iniciar la limpieza, agrega una llave de API de Recall en Configuración para verificar cada guardado.",
     };
   }
 
@@ -150,7 +148,7 @@ async function startSweep(items: SweepItem[], autoClose: boolean): Promise<Exten
             cancelled: cancelled,
             failed: true,
             alreadySaved: false,
-            error: "Tab was closed before it could be saved.",
+            error: "La pestaña se cerró antes de que se pudiera guardar.",
           };
         }
         return saveUrlThroughRecall(url, {
@@ -180,7 +178,7 @@ async function retryFailed(): Promise<ExtensionResponse> {
   const current = await loadRunnerState();
   const retry = retryableItems(current.items);
   if (retry.length === 0) {
-    return { ok: false, error: "No failed tabs to retry." };
+    return { ok: false, error: "No hay pestañas fallidas para reintentar." };
   }
   return startSweep(retry, current.autoClose);
 }
@@ -188,7 +186,7 @@ async function retryFailed(): Promise<ExtensionResponse> {
 async function openSidePanel(): Promise<ExtensionResponse> {
   const current = await chrome.windows.getCurrent();
   if (typeof current.id !== "number") {
-    return { ok: false, error: "No window to attach the side panel to." };
+    return { ok: false, error: "No hay una ventana disponible para abrir el panel lateral." };
   }
   await chrome.sidePanel.open({ windowId: current.id });
   return { ok: true };
@@ -281,7 +279,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             : { ok: false, error: result.error };
         }
       case "RECALL_APP_SAVE":
-        return { ok: false, error: "This message is handled in the Recall app tab." };
+        return { ok: false, error: "La pestaña de Recall procesa este mensaje." };
       default: {
         const _never: never = message;
         return _never;
@@ -291,10 +289,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   void handle()
     .then(sendResponse)
-    .catch((error: unknown) => {
+    .catch(() => {
       sendResponse({
         ok: false,
-        error: error instanceof Error ? error.message : String(error),
+        error: "No se pudo completar la operación. Vuelve a intentarlo.",
       } satisfies ExtensionResponse);
     });
   return true;

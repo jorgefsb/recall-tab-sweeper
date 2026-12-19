@@ -85,15 +85,15 @@ export function isSavableTab(tab: TabLike, options: FilterOptions): boolean {
 export function describeSkipReason(reason: SkipReason): string {
   switch (reason) {
     case "missing-url":
-      return "No URL";
+      return "Sin dirección";
     case "internal":
-      return "Browser internal page";
+      return "Página interna del navegador";
     case "recall-app":
-      return "Recall app (not saved)";
+      return "Página de Recall (no se guarda)";
     case "pinned":
-      return "Pinned";
+      return "Fijada";
     case "unsupported-scheme":
-      return "Unsupported URL";
+      return "Dirección no compatible";
     default: {
       const _never: never = reason;
       return _never;
