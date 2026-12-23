@@ -6,10 +6,15 @@ export const RECALL_API_BASES = [
   "https://backend.getrecall.ai/api/v1",
 ] as const;
 
+export const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
+
 export interface RecallApiClientOptions {
   apiKey: string;
   fetchImpl?: typeof fetch;
   bases?: readonly string[];
+  /** Per-request deadline. Defaults to DEFAULT_FETCH_TIMEOUT_MS. */
+  timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 export interface CardsPage {
@@ -19,12 +24,41 @@ export interface CardsPage {
   next_cursor?: string | null;
 }
 
-class ApiKeyRejectedError extends Error {}
+export class ApiKeyRejectedError extends Error {}
 
 function headers(apiKey: string): HeadersInit {
   return {
     Authorization: `Bearer ${apiKey}`,
     Accept: "application/json",
+  };
+}
+
+export function isAbortError(error: unknown): boolean {
+  return (
+    (typeof DOMException !== "undefined" &&
+      error instanceof DOMException &&
+      error.name === "AbortError") ||
+    (error instanceof Error && error.name === "AbortError")
+  );
+}
+
+function abortAfter(ms: number, parent?: AbortSignal): { signal: AbortSignal; cancel: () => void } {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  const onParentAbort = (): void => controller.abort(parent?.reason);
+  if (parent) {
+    if (parent.aborted) {
+      controller.abort(parent.reason);
+    } else {
+      parent.addEventListener("abort", onParentAbort, { once: true });
+    }
+  }
+  return {
+    signal: controller.signal,
+    cancel: () => {
+      clearTimeout(timer);
+      parent?.removeEventListener("abort", onParentAbort);
+    },
   };
 }
 
@@ -39,12 +73,17 @@ export async function recallGetJson<T>(
 ): Promise<{ data: T; base: string }> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const bases = options.bases ?? RECALL_API_BASES;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
   let lastError: Error | null = null;
 
   for (const base of bases) {
     const url = `${base}${pathAndQuery.startsWith("/") ? pathAndQuery : `/${pathAndQuery}`}`;
+    const timeout = abortAfter(timeoutMs, options.signal);
     try {
-      const response = await fetchImpl(url, { headers: headers(options.apiKey) });
+      const response = await fetchImpl(url, {
+        headers: headers(options.apiKey),
+        signal: timeout.signal,
+      });
       if (response.status === 401 || response.status === 403) {
         throw new ApiKeyRejectedError("Recall rechazó la llave de API. Crea otra en la sección API y MCP de la configuración de Recall.");
       }
@@ -56,7 +95,13 @@ export async function recallGetJson<T>(
       return { data, base };
     } catch (error) {
       if (error instanceof ApiKeyRejectedError) throw error;
+      if (isAbortError(error)) {
+        lastError = new Error("La API de Recall no respondió a tiempo.");
+        continue;
+      }
       lastError = new Error("No se pudo obtener una respuesta válida de la API de Recall.");
+    } finally {
+      timeout.cancel();
     }
   }
 
@@ -135,11 +180,40 @@ export async function pollForCard(options: PollForCardOptions): Promise<{
     if (options.isCancelled?.()) {
       return { card: null, timedOut: false, cancelled: true };
     }
-    const card = await findCardBySourceUrl(options.pageUrl, options, options.notBeforeIso);
-    if (card) return { card, timedOut: false, cancelled: false };
     const remaining = deadline - now();
     if (remaining <= 0) break;
-    await sleep(Math.min(intervalMs, remaining));
+    const cancelCtl = new AbortController();
+    const onParentAbort = (): void => cancelCtl.abort();
+    if (options.signal) {
+      if (options.signal.aborted) cancelCtl.abort();
+      else options.signal.addEventListener("abort", onParentAbort, { once: true });
+    }
+    const cancelTick = setInterval(() => {
+      if (options.isCancelled?.()) cancelCtl.abort();
+    }, 250);
+    try {
+      const card = await findCardBySourceUrl(
+        options.pageUrl,
+        {
+          ...options,
+          timeoutMs: Math.min(DEFAULT_FETCH_TIMEOUT_MS, remaining),
+          signal: cancelCtl.signal,
+        },
+        options.notBeforeIso,
+      );
+      if (card) return { card, timedOut: false, cancelled: false };
+    } catch (error) {
+      if (error instanceof ApiKeyRejectedError) throw error;
+      if (options.isCancelled?.()) {
+        return { card: null, timedOut: false, cancelled: true };
+      }
+    } finally {
+      clearInterval(cancelTick);
+      options.signal?.removeEventListener("abort", onParentAbort);
+    }
+    const waitFor = Math.min(intervalMs, deadline - now());
+    if (waitFor <= 0) break;
+    await sleep(waitFor);
   }
 
   if (options.isCancelled?.()) {

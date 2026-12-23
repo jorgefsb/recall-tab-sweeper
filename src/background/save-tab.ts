@@ -93,6 +93,7 @@ export async function saveUrlThroughRecall(
           failed: false,
           alreadySaved: true,
           cardId: existing.id,
+          savedUrl: pageUrl,
         };
       }
     } catch (error) {
@@ -198,6 +199,7 @@ export async function saveUrlThroughRecall(
         failed: false,
         alreadySaved: ui.outcome === "duplicate",
         cardId: polled.card.id,
+        savedUrl: pageUrl,
       };
     }
     return {
@@ -219,6 +221,7 @@ export async function saveUrlThroughRecall(
       cancelled: false,
       failed: false,
       alreadySaved: ui.outcome === "duplicate",
+      savedUrl: pageUrl,
     };
   }
 

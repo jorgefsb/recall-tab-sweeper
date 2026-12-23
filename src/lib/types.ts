@@ -74,6 +74,8 @@ export interface SaveResult {
   alreadySaved: boolean;
   cardId?: string;
   error?: string;
+  /** URL actually submitted to Recall; used to refuse closing a navigated tab. */
+  savedUrl?: string;
 }
 
 export interface CloseDecisionInput {

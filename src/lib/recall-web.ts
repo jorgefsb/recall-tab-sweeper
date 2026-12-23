@@ -1,7 +1,8 @@
 export type UiOutcome = "saved" | "duplicate" | "error" | "signed-out" | "unknown";
 
 const ADD_LABEL = /^(add|add content|\+|new)$/i;
-const SAVE_LABEL = /^(save|save to recall|add|add content|import|submit|save \d+ cards?)$/i;
+const SAVE_LABEL =
+  /^(save|save to recall|import|submit|save \d+ cards?|guardar|guardar en recall)$/i;
 const CANCEL_LABEL = /^(cancel|close|back|not now)$/i;
 const URL_PLACEHOLDER = /url|link|paste|http|website|content/i;
 
@@ -47,10 +48,12 @@ export function findClickableByLabel(
   root: ParentNode,
   pattern: RegExp,
   exclude?: RegExp,
+  skip?: Element | null,
 ): HTMLElement | null {
   const nodes = [...root.querySelectorAll("button, [role='button'], a, input[type='submit']")];
   for (const node of nodes) {
     if (!visible(node)) continue;
+    if (skip && (node === skip || skip.contains(node))) continue;
     const label = labelOf(node);
     if (!label) continue;
     if (exclude?.test(label)) continue;
@@ -81,8 +84,43 @@ export function findUrlField(root: ParentNode): HTMLElement | null {
   return (candidates.find((node) => visible(node)) as HTMLElement | undefined) ?? null;
 }
 
-export function findSaveButton(root: ParentNode): HTMLElement | null {
-  return findClickableByLabel(root, SAVE_LABEL, CANCEL_LABEL);
+export function findSubmitRoot(
+  field: HTMLElement,
+  exclude?: Element | null,
+): ParentNode {
+  const dialog = field.closest("form, [role='dialog'], [role='alertdialog'], dialog");
+  if (dialog) return dialog;
+  let node: HTMLElement | null = field.parentElement;
+  while (node) {
+    if (findSaveButton(node, exclude)) return node;
+    node = node.parentElement;
+  }
+  return field.ownerDocument ?? field;
+}
+
+export function findSaveButton(
+  root: ParentNode,
+  exclude?: Element | null,
+): HTMLElement | null {
+  return findClickableByLabel(root, SAVE_LABEL, CANCEL_LABEL, exclude);
+}
+
+/** Text that appeared after `before`, so a leftover toast cannot confirm a later URL. */
+export function textAdded(before: string, after: string): string {
+  if (!after) return "";
+  if (!before) return after;
+  if (after.startsWith(before)) return after.slice(before.length);
+  const beforeLines = new Set(
+    before
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean),
+  );
+  return after
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !beforeLines.has(line))
+    .join("\n");
 }
 
 export function interpretOutcome(text: string): UiOutcome {
@@ -198,7 +236,11 @@ export async function runAddContentFlow(
   field.focus();
   setNativeValue(field, pageUrl);
 
-  const saveButton = findSaveButton(doc);
+  const submitRoot = findSubmitRoot(field, addButton);
+  const saveButton = await wait("Buscando el botón de guardar", () =>
+    findSaveButton(submitRoot, addButton) ?? findSaveButton(doc, addButton),
+  );
+  const beforeConfirm = doc.body.innerText || "";
   if (saveButton) {
     saveButton.click();
   } else {
@@ -210,7 +252,8 @@ export async function runAddContentFlow(
     if (options.isCancelled?.()) {
       return { outcome: "error", detail: "Se canceló la operación antes de que Recall confirmara el guardado." };
     }
-    const outcome = interpretOutcome(doc.body.innerText || "");
+    const delta = textAdded(beforeConfirm, doc.body.innerText || "");
+    const outcome = interpretOutcome(delta);
     if (outcome === "saved" || outcome === "duplicate" || outcome === "error" || outcome === "signed-out") {
       const detail = {
         saved: "Guardada en Recall.",

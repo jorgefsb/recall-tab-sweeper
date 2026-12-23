@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { canCloseFromStatus, shouldCloseTab, statusAfterSave } from "../src/lib/close-policy";
+import {
+  canCloseFromStatus,
+  shouldCloseTab,
+  statusAfterSave,
+  tabUrlStillMatchesSaved,
+} from "../src/lib/close-policy";
 import type { SaveResult } from "../src/lib/types";
 
 const confirmed: SaveResult = {
@@ -70,6 +75,30 @@ describe("close policy", () => {
       }),
     ).toBe(false);
     expect(statusAfterSave(confirmed, false, false)).toBe("saved-kept");
+  });
+
+  it("refuses to close a tab that navigated away from the saved URL", () => {
+    expect(
+      tabUrlStillMatchesSaved("https://example.com/a", undefined, "https://example.com/a"),
+    ).toBe(true);
+    expect(
+      tabUrlStillMatchesSaved(
+        "https://example.com/a/",
+        undefined,
+        "https://example.com/a?utm_source=x",
+      ),
+    ).toBe(true);
+    expect(
+      tabUrlStillMatchesSaved("https://other.example/", undefined, "https://example.com/a"),
+    ).toBe(false);
+    expect(tabUrlStillMatchesSaved(undefined, undefined, "https://example.com/a")).toBe(false);
+    expect(
+      tabUrlStillMatchesSaved(
+        "https://example.com/old",
+        "https://example.com/a",
+        "https://example.com/a",
+      ),
+    ).toBe(true);
   });
 
   it("marks failed and cancelled statuses as not closeable", () => {

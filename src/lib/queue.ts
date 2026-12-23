@@ -4,7 +4,7 @@ import type { RunnerState, SaveResult, SweepItem } from "./types";
 
 export interface SweepDeps {
   save: (item: SweepItem) => Promise<SaveResult>;
-  closeTab: (tabId: number) => Promise<void>;
+  closeTab: (tabId: number, savedUrl: string) => Promise<void>;
   onUpdate: (state: RunnerState) => void | Promise<void>;
   isCancelled: () => boolean;
   isPaused: () => boolean;
@@ -113,12 +113,15 @@ export async function runSequentialSweep(
     let closed = false;
     if (close) {
       try {
-        await deps.closeTab(item.tabId);
+        await deps.closeTab(item.tabId, result.savedUrl ?? item.url);
         closed = true;
-      } catch {
+      } catch (error) {
         result = {
           ...result,
-          error: "Se guardó en Recall, pero no se pudo cerrar la pestaña.",
+          error:
+            error instanceof Error
+              ? error.message
+              : "Se guardó en Recall, pero no se pudo cerrar la pestaña.",
         };
       }
     }

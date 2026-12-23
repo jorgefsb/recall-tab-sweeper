@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { cardMatchesUrl, findCardBySourceUrl, pollForCard, testRecallApiKey } from "../src/lib/recall-api";
+import {
+  cardMatchesUrl,
+  findCardBySourceUrl,
+  pollForCard,
+  recallGetJson,
+  testRecallApiKey,
+} from "../src/lib/recall-api";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -16,6 +22,25 @@ describe("Recall API verification", () => {
         "https://example.com/a?utm_source=x",
       ),
     ).toBe(true);
+  });
+
+  it("aborts a hung fetch instead of waiting forever", async () => {
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      await new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+      throw new Error("unreachable");
+    };
+    await expect(
+      recallGetJson("/cards?limit=1", {
+        apiKey: "sk_testkey_value",
+        fetchImpl,
+        timeoutMs: 20,
+        bases: ["https://example.test/api/v1"],
+      }),
+    ).rejects.toThrow(/no respondió a tiempo/);
   });
 
   it("rejects keys that are not Recall API keys", async () => {

@@ -14,7 +14,7 @@ function item(tabId: number, url = `https://example.com/${tabId}`): SweepItem {
   };
 }
 
-function ok(): SaveResult {
+function ok(savedUrl?: string): SaveResult {
   return {
     confirmed: true,
     timedOut: false,
@@ -22,6 +22,7 @@ function ok(): SaveResult {
     failed: false,
     alreadySaved: false,
     cardId: "card_ok",
+    savedUrl,
   };
 }
 
@@ -171,6 +172,28 @@ describe("sequential queue", () => {
     );
     expect(closed).toEqual([]);
     expect(state.items[0].status).toBe("failed-kept");
+  });
+
+  it("passes the saved URL to closeTab and keeps the tab if close refuses", async () => {
+    const closed: Array<{ tabId: number; savedUrl: string }> = [];
+    const state = await runSequentialSweep(
+      { items: [item(1, "https://example.com/a")], autoClose: true, pacingMs: 0, saveTimeoutMs: 1000 },
+      {
+        save: async () => ok("https://example.com/a"),
+        closeTab: async (tabId, savedUrl) => {
+          closed.push({ tabId, savedUrl });
+          throw new Error("La pestaña cambió de dirección; no se cerró.");
+        },
+        onUpdate: () => undefined,
+        isCancelled: () => false,
+        isPaused: () => false,
+        waitWhilePaused: async () => undefined,
+        now: () => Date.now(),
+      },
+    );
+    expect(closed).toEqual([{ tabId: 1, savedUrl: "https://example.com/a" }]);
+    expect(state.items[0].status).toBe("saved-kept");
+    expect(state.items[0].error).toMatch(/cambió de dirección/);
   });
 
   it("retryable items are failed tabs reset to queued", () => {

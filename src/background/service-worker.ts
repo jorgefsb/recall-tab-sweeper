@@ -1,4 +1,4 @@
-import { shouldCloseTab } from "../lib/close-policy";
+import { shouldCloseTab, tabUrlStillMatchesSaved } from "../lib/close-policy";
 import { isExtensionMessage, type ExtensionResponse } from "../lib/messages";
 import { countByStatus, retryableItems, runSequentialSweep } from "../lib/queue";
 import { testRecallApiKey } from "../lib/recall-api";
@@ -48,7 +48,12 @@ async function persistState(state: RunnerState): Promise<void> {
   await setBadge(state);
 }
 
-async function closeTabSafe(tabId: number): Promise<void> {
+async function closeTabIfUnchanged(tabId: number, savedUrl: string): Promise<void> {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab) return;
+  if (!tabUrlStillMatchesSaved(tab.url, tab.pendingUrl, savedUrl)) {
+    throw new Error("La pestaña cambió de dirección; no se cerró.");
+  }
   await chrome.tabs.remove(tabId);
 }
 
@@ -74,12 +79,15 @@ async function saveActiveTab(): Promise<ExtensionResponse> {
   let closed = false;
   if (close && tab.id) {
     try {
-      await closeTabSafe(tab.id);
+      await closeTabIfUnchanged(tab.id, result.savedUrl ?? tab.url);
       closed = true;
-    } catch {
+    } catch (error) {
       return {
         ok: false,
-        error: "Se guardó en Recall, pero no se pudo cerrar la pestaña.",
+        error:
+          error instanceof Error
+            ? error.message
+            : "Se guardó en Recall, pero no se pudo cerrar la pestaña.",
       };
     }
   }
@@ -104,19 +112,32 @@ async function startSweep(items: SweepItem[], autoClose: boolean): Promise<Exten
     return { ok: false, error: "Selecciona al menos una pestaña que se pueda guardar." };
   }
 
-  const settings = await loadSettings();
-  const apiKey = await loadApiKey();
-  if (!apiKey && !settings.allowUiOnlyConfirmation) {
-    return {
-      ok: false,
-      error: "Antes de iniciar la limpieza, agrega una llave de API de Recall en Configuración para verificar cada guardado.",
-    };
-  }
-
+  running = true;
   cancelled = false;
   paused = false;
-  running = true;
-  await chrome.alarms.create("sweeper-tick", { periodInMinutes: 0.5 });
+
+  let settings;
+  try {
+    settings = await loadSettings();
+    const apiKey = await loadApiKey();
+    if (!apiKey && !settings.allowUiOnlyConfirmation) {
+      running = false;
+      return {
+        ok: false,
+        error: "Antes de iniciar la limpieza, agrega una llave de API de Recall en Configuración para verificar cada guardado.",
+      };
+    }
+  } catch (error) {
+    running = false;
+    throw error;
+  }
+
+  try {
+    await chrome.alarms.create("sweeper-tick", { periodInMinutes: 0.5 });
+  } catch (error) {
+    running = false;
+    throw error;
+  }
 
   const initial: RunnerState = {
     status: "running",
@@ -128,7 +149,13 @@ async function startSweep(items: SweepItem[], autoClose: boolean): Promise<Exten
     saveTimeoutMs: settings.saveTimeoutMs,
     lastUpdatedAt: Date.now(),
   };
-  await persistState(initial);
+  try {
+    await persistState(initial);
+  } catch (error) {
+    running = false;
+    await chrome.alarms.clear("sweeper-tick");
+    throw error;
+  }
 
   void runSequentialSweep(
     {
@@ -156,20 +183,27 @@ async function startSweep(items: SweepItem[], autoClose: boolean): Promise<Exten
           isCancelled: () => cancelled,
         });
       },
-      closeTab: closeTabSafe,
+      closeTab: closeTabIfUnchanged,
       onUpdate: persistState,
       isCancelled: () => cancelled,
       isPaused: () => paused,
       waitWhilePaused,
       now: () => Date.now(),
     },
-  ).then(async (state) => {
-    running = false;
-    paused = false;
-    cancelled = false;
-    await chrome.alarms.clear("sweeper-tick");
-    await persistState({ ...state, status: "idle" });
-  });
+  )
+    .then(async (state) => {
+      running = false;
+      paused = false;
+      cancelled = false;
+      await chrome.alarms.clear("sweeper-tick");
+      await persistState({ ...state, status: "idle" });
+    })
+    .catch(async () => {
+      running = false;
+      paused = false;
+      cancelled = false;
+      await chrome.alarms.clear("sweeper-tick");
+    });
 
   return { ok: true, state: initial };
 }
