@@ -1,0 +1,27 @@
+{
+  "name": "recall-tab-sweeper",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Chrome and Edge extension that saves open tabs through Recall one by one and closes them only after a confirmed save.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "icons": "node scripts/generate-icons.mjs",
+    "dev": "npm run icons && vite build --watch",
+    "build": "npm run icons && tsc --noEmit && vite build",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@crxjs/vite-plugin": "^2.0.0",
+    "@types/chrome": "^0.0.287",
+    "@types/node": "^22.10.2",
+    "happy-dom": "^15.11.7",
+    "typescript": "^5.7.2",
+    "vite": "^5.4.11",
+    "vitest": "^2.1.8"
+  }
+}

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Recall Tab Sweeper</title>
+    <link rel="stylesheet" href="../ui/shared.css" />
+    <style>
+      html,
+      body {
+        width: 360px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div>
+        <div class="kicker">Una pestaña</div>
+        <h1>Recall Tab Sweeper</h1>
+      </div>
+      <p class="tiny" id="active-tab">Revisando la pestaña activa…</p>
+      <button class="btn primary" id="save-active">Guardar esta pestaña</button>
+      <label class="toggle">
+        <input type="checkbox" id="close-after-save" />
+        <span>Cerrar la pestaña después de guardarla</span>
+      </label>
+      <div class="banner" id="result" hidden></div>
+      <hr style="border: 0; border-top: 1px solid var(--line); margin: 4px 0" />
+      <div>
+        <div class="kicker">Varias pestañas</div>
+        <h2 style="margin-top: 6px">Limpieza de pestañas</h2>
+        <p class="tiny">
+          La limpieza continúa en el panel lateral aunque cierres esta ventana.
+        </p>
+      </div>
+      <button class="btn" id="open-sweeper">Abrir el panel de limpieza</button>
+      <button class="btn ghost" id="open-settings">Configuración</button>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

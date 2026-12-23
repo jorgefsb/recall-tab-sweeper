@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Limpieza de pestañas</title>
+    <link rel="stylesheet" href="../ui/shared.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <div>
+        <div class="kicker">Varias pestañas</div>
+        <h1>Limpieza de pestañas</h1>
+        <p class="tiny">Recall guarda una pestaña a la vez. Si alguna falla, se queda abierta.</p>
+      </div>
+
+      <label class="toggle">
+        <input type="checkbox" id="all-windows" />
+        <span>Incluir todas las ventanas</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="skip-pinned" checked />
+        <span>Omitir pestañas fijadas</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="auto-close" checked />
+        <span>Cerrar cada pestaña cuando Recall confirme que se guardó</span>
+      </label>
+
+      <div class="row spread">
+        <span class="tiny" id="count">0 pestañas</span>
+        <div class="row">
+          <button class="btn ghost" id="select-all">Seleccionar todas</button>
+          <button class="btn ghost" id="select-none">Quitar selección</button>
+        </div>
+      </div>
+
+      <div class="list" id="tab-list"></div>
+
+      <div class="field">
+        <label class="tiny" for="pacing">Pausa entre pestañas (ms)</label>
+        <input type="number" id="pacing" min="750" max="15000" step="250" />
+      </div>
+
+      <button class="btn primary" id="start">Iniciar limpieza</button>
+      <div class="row">
+        <button class="btn" id="pause">Pausar</button>
+        <button class="btn" id="resume">Reanudar</button>
+        <button class="btn danger" id="cancel">Cancelar</button>
+      </div>
+      <button class="btn" id="retry">Reintentar las que fallaron</button>
+
+      <div class="progress" aria-hidden="true"><span id="bar"></span></div>
+      <p class="tiny" id="summary">En espera</p>
+      <div class="list" id="progress-list"></div>
+      <div class="banner" id="message" hidden></div>
+      <button class="btn ghost" id="open-settings">Configuración y llave de API</button>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

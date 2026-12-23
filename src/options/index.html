@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Configuración de Recall Tab Sweeper</title>
+    <link rel="stylesheet" href="../ui/shared.css" />
+    <style>
+      body {
+        max-width: 720px;
+        margin: 0 auto;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div>
+        <div class="kicker">Configuración</div>
+        <h1>Recall Tab Sweeper</h1>
+      </div>
+
+      <section class="banner">
+        <h2>Cómo se confirma el guardado</h2>
+        <p>
+          La API de Recall es de <strong>solo lectura</strong>. Para guardar una pestaña, la extensión
+          usa la opción de agregar contenido en <code>app.getrecall.ai</code> o <code>app.recall.it</code>.
+          Inicia sesión en Recall. Si configuraste una llave de API, la extensión consulta la API
+          hasta que aparece la tarjeta o se agota el tiempo de espera.
+        </p>
+      </section>
+
+      <section class="field">
+        <h2>Llave de API de Recall (recomendada)</h2>
+        <p class="tiny">
+          En la configuración de Recall, abre API y MCP y crea una llave. Empieza con <code>sk_</code>.
+          La llave solo se guarda en este perfil del navegador y no se sincroniza.
+        </p>
+        <input type="password" id="api-key" placeholder="sk_…" autocomplete="off" />
+        <div class="row">
+          <button class="btn primary" id="save-key">Guardar llave</button>
+          <button class="btn" id="test-key">Probar llave</button>
+          <button class="btn ghost" id="clear-key">Quitar llave</button>
+        </div>
+        <p class="tiny" id="key-status">No hay una llave guardada.</p>
+      </section>
+
+      <label class="toggle">
+        <input type="checkbox" id="close-active" />
+        <span>Al guardar una sola pestaña, cerrarla cuando Recall confirme el guardado</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="auto-close-batch" />
+        <span>Durante la limpieza, cerrar cada pestaña cuando Recall confirme el guardado</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="skip-pinned" />
+        <span>Omitir las pestañas fijadas de forma predeterminada</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="ui-only" />
+        <span>Si no hay llave de API, aceptar la confirmación en pantalla de Recall (menos confiable)</span>
+      </label>
+
+      <div class="field">
+        <label for="pacing">Pausa entre pestañas (ms)</label>
+        <input type="number" id="pacing" min="750" max="15000" step="250" />
+      </div>
+      <div class="field">
+        <label for="timeout">Tiempo máximo de espera por pestaña (ms)</label>
+        <input type="number" id="timeout" min="15000" max="180000" step="5000" />
+      </div>
+      <button class="btn primary" id="save-settings">Guardar configuración</button>
+      <div class="banner" id="message" hidden></div>
+
+      <section>
+        <h2>Atajos de teclado</h2>
+        <p class="tiny">
+          Por defecto, <strong>Alt+Shift+S</strong> guarda la pestaña activa y
+          <strong>Alt+Shift+W</strong> abre el panel de limpieza. Puedes cambiarlos en
+          <code>chrome://extensions/shortcuts</code> o <code>edge://extensions/shortcuts</code>.
+          El atajo Alt+S queda libre para la extensión de Recall.
+        </p>
+      </section>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
