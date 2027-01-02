@@ -62,9 +62,20 @@ function abortAfter(ms: number, parent?: AbortSignal): { signal: AbortSignal; ca
   };
 }
 
+export const API_KEY_PREFIX_ERROR =
+  "Las llaves de Recall empiezan con sk_. Abre la sección API y MCP en la configuración de Recall.";
+
 export function apiKeyLooksValid(apiKey: string): boolean {
   const trimmed = apiKey.trim();
   return trimmed.startsWith("sk_") && trimmed.length > 8;
+}
+
+/** Empty clears the stored key. Any other value must look like a Recall key. */
+export function apiKeySaveRejection(apiKey: string): string | null {
+  const trimmed = apiKey.trim();
+  if (!trimmed) return null;
+  if (!apiKeyLooksValid(trimmed)) return API_KEY_PREFIX_ERROR;
+  return null;
 }
 
 export async function recallGetJson<T>(
@@ -115,7 +126,7 @@ export async function testRecallApiKey(
   const trimmed = apiKey.trim();
   if (!trimmed) return { ok: false, error: "Primero pega una llave de API de Recall." };
   if (!apiKeyLooksValid(trimmed)) {
-    return { ok: false, error: "Las llaves de Recall empiezan con sk_. Abre la sección API y MCP en la configuración de Recall." };
+    return { ok: false, error: API_KEY_PREFIX_ERROR };
   }
   try {
     const { data } = await recallGetJson<CardsPage>("/cards?limit=1", {

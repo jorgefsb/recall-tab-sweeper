@@ -42,7 +42,9 @@ Recall’s own extension uses Alt+S. This one uses Alt+Shift+S on purpose.
 
 ## Batch mode (En bloque / Tab Sweeper)
 
-Open the **side panel** from the popup (**Open Tab Sweeper**) or **Alt+Shift+W**. Batch work runs there so closing the popup does not abort the queue.
+Open the **side panel** from the popup (**Open Tab Sweeper**) or **Alt+Shift+L**. Batch work runs there so closing the popup does not abort the queue.
+
+Alt+Shift+W cannot be the default. On Windows and Linux, Chrome reserves Alt+Shift+W for **Close tab group**, so a suggested extension shortcut of Alt+Shift+W is stored and then left unassigned.
 
 - Lists savable tabs in the current window (optional: all windows)
 - Skips internal pages: `chrome://`, `edge://`, `about:`, `chrome-extension://`, and the Recall app itself (`app.getrecall.ai`, `app.recall.it`)

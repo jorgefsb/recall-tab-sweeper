@@ -1,7 +1,7 @@
 import { shouldCloseTab, tabUrlStillMatchesSaved } from "../lib/close-policy";
 import { isExtensionMessage, type ExtensionResponse } from "../lib/messages";
 import { countByStatus, retryableItems, runSequentialSweep } from "../lib/queue";
-import { testRecallApiKey } from "../lib/recall-api";
+import { apiKeySaveRejection, testRecallApiKey } from "../lib/recall-api";
 import { interruptStaleRunner } from "../lib/runner-recovery";
 import { createSaveLock, saveLockBusyMessage } from "../lib/save-lock";
 import { isSavableUrl } from "../lib/url-filter";
@@ -277,13 +277,16 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 });
 
-chrome.commands.onCommand.addListener((command) => {
+chrome.commands.onCommand.addListener((command, tab) => {
   if (command === "save-active-tab") {
     void saveActiveTab();
     return;
   }
   if (command === "open-sweeper") {
-    void openSidePanel();
+    // sidePanel.open drops the shortcut gesture after the first await.
+    if (typeof tab?.windowId === "number") {
+      void chrome.sidePanel.open({ windowId: tab.windowId });
+    }
   }
 });
 
@@ -345,9 +348,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return { ok: true, settings: await saveSettings(message.settings) };
       case "GET_API_KEY_PRESENT":
         return { ok: true, present: Boolean((await loadApiKey()).trim()) };
-      case "SET_API_KEY":
+      case "SET_API_KEY": {
+        const rejection = apiKeySaveRejection(message.apiKey);
+        if (rejection) return { ok: false, error: rejection };
         await saveApiKey(message.apiKey);
         return { ok: true, present: Boolean(message.apiKey.trim()) };
+      }
       case "TEST_API_KEY":
         {
           const result = await testRecallApiKey(await loadApiKey());

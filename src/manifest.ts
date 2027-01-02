@@ -56,9 +56,11 @@ export default defineManifest({
       description: "Guardar la pestaña activa en Recall y cerrarla si esa opción está activada",
     },
     "open-sweeper": {
+      // Alt+Shift+W is Chrome's Close tab group shortcut on Windows and Linux.
+      // Chrome records the suggestion and leaves the command unassigned.
       suggested_key: {
-        default: "Alt+Shift+W",
-        mac: "Alt+Shift+W",
+        default: "Alt+Shift+L",
+        mac: "Alt+Shift+L",
       },
       description: "Abrir el panel lateral de Recall Tab Sweeper",
     },
