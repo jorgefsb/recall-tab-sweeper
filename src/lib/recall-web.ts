@@ -211,7 +211,7 @@ export function interpretOutcome(text: string): UiOutcome {
     return "duplicate";
   }
   if (
-    /couldn't add|could not add|failed to (save|add)|unable to (save|add)|something went wrong|not supported|invalid url|no se pudo (guardar|agregar|añadir)|algo sali[oó] mal|no (es )?compatible|url no v[aá]lida|direcci[oó]n no v[aá]lida/i.test(
+    /couldn't add|could not add|failed to (save|add)|unable to (save|add)|something went wrong|not supported|invalid url|no se pudo (guardar|agregar|añadir)|algo sali[oó] mal|no (es )?compatible|url no v[aá]lida|direcci[oó]n no v[aá]lida|no se (ha )?guard[oó]|not saved|wasn'?t saved|was not saved|did not save|didn't save/i.test(
       t,
     )
   ) {
@@ -305,17 +305,34 @@ export async function runAddContentFlow(
   const dialog = await wait("Esperando el diálogo para agregar contenido", () =>
     findAddContentDialog(doc),
   );
-  const field = dialog ? findUrlField(dialog) : null;
-  if (!dialog || !field) {
+  if (!dialog) {
+    return {
+      outcome: "unknown",
+      detail: "No se encontró el diálogo para agregar contenido. Abre app.getrecall.ai, inicia sesión y vuelve a intentarlo.",
+    };
+  }
+  // The dialog shell can appear before its URL field. Keep waiting inside that
+  // dialog instead of failing as soon as the shell renders.
+  const field = await wait("Esperando el campo de dirección", () => {
+    const current = findAddContentDialog(doc) ?? dialog;
+    return findUrlField(current);
+  });
+  if (!field) {
     return {
       outcome: "unknown",
       detail: "No se encontró el campo para pegar la dirección dentro de Agregar contenido. La búsqueda de la biblioteca no se usa. Espera a que Recall termine de cargar y vuelve a intentarlo.",
     };
   }
+  const liveDialog =
+    (field.closest("[role='dialog'], [role='alertdialog'], dialog") as HTMLElement | null) ??
+    findAddContentDialog(doc) ??
+    dialog;
   field.focus();
   setNativeValue(field, pageUrl);
 
-  const saveButton = await wait("Buscando el botón de guardar", () => findSaveButton(dialog, addButton));
+  const saveButton = await wait("Buscando el botón de guardar", () =>
+    findSaveButton(liveDialog, addButton),
+  );
   const beforeConfirm = doc.body.innerText || "";
   if (saveButton) {
     saveButton.click();

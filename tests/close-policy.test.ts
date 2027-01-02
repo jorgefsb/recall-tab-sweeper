@@ -28,6 +28,27 @@ describe("close policy", () => {
     ).toBe(true);
   });
 
+  it("never closes a tab after a negated save confirmation", () => {
+    const failed: SaveResult = {
+      confirmed: false,
+      timedOut: false,
+      cancelled: false,
+      failed: true,
+      alreadySaved: false,
+      error: "Recall no pudo guardar esta dirección.",
+    };
+    expect(statusAfterSave(failed, true, false)).toBe("failed-kept");
+    expect(
+      shouldCloseTab({
+        saveConfirmed: failed.confirmed,
+        autoClose: true,
+        cancelled: failed.cancelled,
+        timedOut: failed.timedOut,
+        failed: failed.failed || !failed.confirmed,
+      }),
+    ).toBe(false);
+  });
+
   it("never closes a failed tab", () => {
     expect(
       shouldCloseTab({

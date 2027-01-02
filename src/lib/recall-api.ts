@@ -15,6 +15,9 @@ export interface RecallApiClientOptions {
   /** Per-request deadline. Defaults to DEFAULT_FETCH_TIMEOUT_MS. */
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** Absolute deadline for a multi-page card lookup. */
+  deadlineMs?: number;
+  now?: () => number;
 }
 
 export interface CardsPage {
@@ -25,6 +28,13 @@ export interface CardsPage {
 }
 
 export class ApiKeyRejectedError extends Error {}
+
+export class LookupTimedOutError extends Error {
+  constructor() {
+    super("Se agotó el tiempo de espera al buscar la tarjeta en la API de Recall.");
+    this.name = "LookupTimedOutError";
+  }
+}
 
 function headers(apiKey: string): HeadersInit {
   return {
@@ -156,6 +166,20 @@ function cardIsFreshEnough(card: RecallCard, notBeforeIso?: string): boolean {
     : created >= cutoff;
 }
 
+function remainingLookupMs(options: RecallApiClientOptions): number | null {
+  if (typeof options.deadlineMs !== "number") return null;
+  const now = options.now ?? Date.now;
+  return options.deadlineMs - now();
+}
+
+function assertLookupBudget(options: RecallApiClientOptions): number | null {
+  const remaining = remainingLookupMs(options);
+  if (remaining !== null && remaining <= 0) {
+    throw new LookupTimedOutError();
+  }
+  return remaining;
+}
+
 export async function findCardBySourceUrl(
   pageUrl: string,
   options: RecallApiClientOptions,
@@ -165,16 +189,24 @@ export async function findCardBySourceUrl(
   let cursor: string | null = null;
 
   for (let page = 0; page < CARD_PAGE_CAP; page += 1) {
+    const remaining = assertLookupBudget(options);
+    const requestTimeout =
+      remaining === null
+        ? options.timeoutMs
+        : Math.min(options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS, remaining);
     const cursorParam: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
     const pageResult: { data: CardsPage; base: string } = await recallGetJson<CardsPage>(
       `/cards?source_url_contains=${needle}&limit=${CARD_PAGE_LIMIT}${cursorParam}`,
-      options,
+      { ...options, timeoutMs: requestTimeout },
     );
     const data = pageResult.data;
     const match = (data.results ?? []).find(
       (card) => cardMatchesUrl(card, pageUrl) && cardIsFreshEnough(card, notBeforeIso),
     );
-    if (match) return match;
+    if (match) {
+      assertLookupBudget(options);
+      return match;
+    }
     if (!data.has_more || !data.next_cursor) return null;
     cursor = data.next_cursor;
   }
@@ -224,15 +256,25 @@ export async function pollForCard(options: PollForCardOptions): Promise<{
         {
           ...options,
           timeoutMs: Math.min(DEFAULT_FETCH_TIMEOUT_MS, remaining),
+          deadlineMs: deadline,
+          now,
           signal: cancelCtl.signal,
         },
         options.notBeforeIso,
       );
-      if (card) return { card, timedOut: false, cancelled: false };
+      if (card) {
+        if (now() >= deadline) {
+          return { card: null, timedOut: true, cancelled: false };
+        }
+        return { card, timedOut: false, cancelled: false };
+      }
     } catch (error) {
       if (error instanceof ApiKeyRejectedError) throw error;
       if (options.isCancelled?.()) {
         return { card: null, timedOut: false, cancelled: true };
+      }
+      if (error instanceof LookupTimedOutError || now() >= deadline) {
+        return { card: null, timedOut: true, cancelled: false };
       }
     } finally {
       clearInterval(cancelTick);

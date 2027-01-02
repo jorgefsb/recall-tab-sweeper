@@ -108,6 +108,70 @@ describe("Recall web-app helpers", () => {
     expect(interpretOutcome("Ya está en tu biblioteca")).toBe("duplicate");
   });
 
+  it("treats negated Spanish save copy as failure, not saved", () => {
+    expect(interpretOutcome("No se guardó la página. Inténtalo de nuevo.")).toBe("error");
+    expect(interpretOutcome("La página no se guardó correctamente.")).toBe("error");
+    expect(interpretOutcome("Se guardó la página.")).toBe("saved");
+  });
+
+  it("does not confirm a save when Recall says the page was not saved", async () => {
+    document.body.innerHTML = `
+      <button>Add</button>
+      <div role="dialog" aria-label="Add Content">
+        <input placeholder="Paste a URL" />
+        <button id="save">Save to Recall</button>
+      </div>
+    `;
+    document.getElementById("save")?.addEventListener("click", () => {
+      const toast = document.createElement("div");
+      toast.textContent = "No se guardó la página. Inténtalo de nuevo.";
+      document.body.append(toast);
+    });
+    const result = await runAddContentFlow(
+      document,
+      "https://app.getrecall.ai/home",
+      "https://example.com/unsaved",
+      { timeoutMs: 5_000 },
+    );
+    expect(result.outcome).toBe("error");
+  });
+
+  it("keeps waiting for the URL field after the Add Content shell appears", async () => {
+    document.body.innerHTML = `
+      <input id="library-search" placeholder="Search your content" />
+      <button id="add">Add</button>
+    `;
+    document.getElementById("add")?.addEventListener("click", () => {
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      dialog.setAttribute("aria-label", "Add Content");
+      document.body.append(dialog);
+      window.setTimeout(() => {
+        dialog.innerHTML = `
+          <input id="add-url" placeholder="Paste a URL" />
+          <button id="save">Save to Recall</button>
+        `;
+        dialog.querySelector("#save")?.addEventListener("click", () => {
+          const toast = document.createElement("div");
+          toast.textContent = "Page saved";
+          document.body.append(toast);
+        });
+      }, 250);
+    });
+
+    const result = await runAddContentFlow(
+      document,
+      "https://app.getrecall.ai/home",
+      "https://example.com/late-field",
+      { timeoutMs: 5_000 },
+    );
+    expect(result.outcome).toBe("saved");
+    expect((document.getElementById("library-search") as HTMLInputElement).value).toBe("");
+    expect((document.getElementById("add-url") as HTMLInputElement).value).toBe(
+      "https://example.com/late-field",
+    );
+  });
+
   it("does not treat the Add opener as the save button", () => {
     document.body.innerHTML = `
       <button>Add</button>
