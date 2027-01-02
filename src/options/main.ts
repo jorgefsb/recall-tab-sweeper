@@ -73,7 +73,13 @@ document.getElementById("clear-key")?.addEventListener("click", async () => {
 });
 document.getElementById("test-key")?.addEventListener("click", async () => {
   const pending = (document.getElementById("api-key") as HTMLInputElement).value.trim();
-  if (pending) await send({ type: "SET_API_KEY", apiKey: pending });
+  if (pending) {
+    const saved = await send<ExtensionResponse>({ type: "SET_API_KEY", apiKey: pending });
+    if (!saved.ok) {
+      setMessage(saved.error, "fail");
+      return;
+    }
+  }
   const result = await send<ExtensionResponse>({ type: "TEST_API_KEY" });
   if (!result.ok) {
     setMessage(result.error, "fail");

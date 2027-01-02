@@ -1,10 +1,13 @@
 export type UiOutcome = "saved" | "duplicate" | "error" | "signed-out" | "unknown";
 
-const ADD_LABEL = /^(add|add content|\+|new)$/i;
+const ADD_LABEL =
+  /^(add|add content|\+|new|agregar|agregar contenido|añadir|añadir contenido|nuevo|nueva)$/i;
 const SAVE_LABEL =
-  /^(save|save to recall|import|submit|save \d+ cards?|guardar|guardar en recall)$/i;
-const CANCEL_LABEL = /^(cancel|close|back|not now)$/i;
-const URL_PLACEHOLDER = /url|link|paste|http|website|content/i;
+  /^(save|save to recall|import|submit|save \d+ cards?|guardar|guardar en recall|guardar tarjeta|importar|enviar)$/i;
+const CANCEL_LABEL = /^(cancel|close|back|not now|cancelar|cerrar|atrás|atras|ahora no)$/i;
+const URL_HINT = /url|link|paste|http|website|direcci[oó]n|enlace|pega|sitio/i;
+const SEARCH_HINT = /search|buscar|busca|library|biblioteca|filter|filtrar/i;
+const ADD_DIALOG_HINT = /add content|agregar contenido|añadir contenido|paste|pega|url|direcci[oó]n|enlace/i;
 
 export function isSignedOut(doc: Document, href: string): boolean {
   const url = href.toLowerCase();
@@ -20,7 +23,9 @@ export function isSignedOut(doc: Document, href: string): boolean {
   }
   const password = doc.querySelector('input[type="password"]');
   const heading = (doc.querySelector("h1, h2")?.textContent ?? "").toLowerCase();
-  if (password && /sign in|log in|welcome/i.test(heading)) return true;
+  if (password && /sign in|log in|welcome|iniciar sesi[oó]n|inicia sesi[oó]n/i.test(heading)) {
+    return true;
+  }
   return false;
 }
 
@@ -65,23 +70,86 @@ export function findClickableByLabel(
 export function findAddButton(root: ParentNode): HTMLElement | null {
   return (
     findClickableByLabel(root, ADD_LABEL) ??
-    (root.querySelector('[data-testid*="add" i], [aria-label*="Add" i]') as HTMLElement | null)
+    (root.querySelector(
+      '[data-testid*="add" i], [aria-label*="Add" i], [aria-label*="Agregar" i], [aria-label*="Añadir" i], [aria-label*="Anadir" i]',
+    ) as HTMLElement | null)
   );
 }
 
-export function findUrlField(root: ParentNode): HTMLElement | null {
+function fieldHint(el: HTMLElement): string {
+  const input = el as HTMLInputElement;
+  return `${input.placeholder ?? ""} ${input.name ?? ""} ${input.id ?? ""} ${el.getAttribute("aria-label") ?? ""}`;
+}
+
+export function isLibrarySearchField(el: Element): boolean {
+  const html = el as HTMLInputElement;
+  if (html.type === "search") return true;
+  if (el.getAttribute("role") === "searchbox") return true;
+  if (el.closest("[role='search']")) return true;
+  return SEARCH_HINT.test(fieldHint(el as HTMLElement));
+}
+
+function dialogName(dialog: Element): string {
+  const labelledBy = dialog.getAttribute("aria-labelledby");
+  const labelled = labelledBy
+    ? labelledBy
+        .split(/\s+/)
+        .map((id) => dialog.ownerDocument?.getElementById(id)?.textContent ?? "")
+        .join(" ")
+    : "";
+  return `${dialog.getAttribute("aria-label") ?? ""} ${labelled} ${dialog.querySelector("h1, h2, h3")?.textContent ?? ""}`
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function dialogLooksLikeAddContent(dialog: Element): boolean {
+  if (ADD_DIALOG_HINT.test(dialogName(dialog))) return true;
+  const fields = urlFieldsIn(dialog);
+  return fields.length > 0 && Boolean(findSaveButton(dialog));
+}
+
+/** Visible Add Content dialog. Library search sits outside this root. */
+export function findAddContentDialog(root: ParentNode): HTMLElement | null {
+  const dialogs = [
+    ...root.querySelectorAll("[role='dialog'], [role='alertdialog'], dialog"),
+  ].filter((node) => visible(node)) as HTMLElement[];
+  return dialogs.find((dialog) => dialogLooksLikeAddContent(dialog)) ?? null;
+}
+
+function urlFieldsIn(root: ParentNode): HTMLElement[] {
   const candidates = [
     ...root.querySelectorAll(
       'input[type="url"], input[type="text"], input:not([type]), textarea, [contenteditable="true"], [role="textbox"]',
     ),
   ];
+  const usable: HTMLElement[] = [];
   for (const node of candidates) {
     if (!visible(node)) continue;
-    const el = node as HTMLInputElement;
-    const hint = `${el.placeholder ?? ""} ${el.name ?? ""} ${el.id ?? ""} ${el.getAttribute("aria-label") ?? ""}`;
-    if (URL_PLACEHOLDER.test(hint) || el.type === "url") return el;
+    if (isLibrarySearchField(node)) continue;
+    usable.push(node as HTMLElement);
   }
-  return (candidates.find((node) => visible(node)) as HTMLElement | undefined) ?? null;
+  return usable;
+}
+
+/**
+ * URL field inside the Add Content dialog only.
+ * A document-wide search is rejected so the library search box is never filled.
+ */
+export function findUrlField(root: ParentNode): HTMLElement | null {
+  const dialog =
+    root instanceof Element && root.matches("[role='dialog'], [role='alertdialog'], dialog")
+      ? (root as HTMLElement)
+      : findAddContentDialog(root);
+  if (!dialog) return null;
+
+  const fields = urlFieldsIn(dialog);
+  const hinted = fields.find((field) => {
+    const input = field as HTMLInputElement;
+    return input.type === "url" || URL_HINT.test(fieldHint(field));
+  });
+  if (hinted) return hinted;
+  if (fields.length === 1) return fields[0] ?? null;
+  return null;
 }
 
 export function findSubmitRoot(
@@ -126,23 +194,31 @@ export function textAdded(before: string, after: string): string {
 export function interpretOutcome(text: string): UiOutcome {
   const t = text.replace(/\s+/g, " ").trim();
   if (!t) return "unknown";
-  if (/sign in|log in to continue|session expired/i.test(t) && /recall/i.test(t)) {
+  if (
+    (/sign in|log in to continue|session expired|inicia sesi[oó]n|iniciar sesi[oó]n|sesi[oó]n expir/i.test(
+      t,
+    ) &&
+      /recall/i.test(t)) ||
+    /inicia sesi[oó]n para continuar|sesi[oó]n expirada/i.test(t)
+  ) {
     return "signed-out";
   }
   if (
-    /already (saved|exists|in your (library|knowledge))|open card|duplicate/i.test(t)
+    /already (saved|exists|in your (library|knowledge))|open card|duplicate|ya (est[aá]|estaba) (guardad[oa]|en tu (biblioteca|conocimiento))|ya existe|abrir tarjeta|duplicad[oa]/i.test(
+      t,
+    )
   ) {
     return "duplicate";
   }
   if (
-    /couldn't add|could not add|failed to (save|add)|unable to (save|add)|something went wrong|not supported|invalid url/i.test(
+    /couldn't add|could not add|failed to (save|add)|unable to (save|add)|something went wrong|not supported|invalid url|no se pudo (guardar|agregar|añadir)|algo sali[oó] mal|no (es )?compatible|url no v[aá]lida|direcci[oó]n no v[aá]lida|no se (ha )?guard[oó]|not saved|wasn'?t saved|was not saved|did not save|didn't save/i.test(
       t,
     )
   ) {
     return "error";
   }
   if (
-    /saved to recall|page saved|card created|added to (your )?(library|knowledge)|successfully (saved|added)/i.test(
+    /saved to recall|page saved|card created|added to (your )?(library|knowledge)|successfully (saved|added)|guardad[oa] en recall|p[aá]gina guardada|tarjeta creada|añadid[oa] a (tu )?(biblioteca|conocimiento)|agregad[oa] a (tu )?(biblioteca|conocimiento)|guardad[oa] (correctamente|con [eé]xito)|se guard[oó]/i.test(
       t,
     )
   ) {
@@ -226,19 +302,36 @@ export async function runAddContentFlow(
   }
   addButton.click();
 
-  const field = await wait("Esperando el campo de dirección", () => findUrlField(doc));
+  const dialog = await wait("Esperando el diálogo para agregar contenido", () =>
+    findAddContentDialog(doc),
+  );
+  if (!dialog) {
+    return {
+      outcome: "unknown",
+      detail: "No se encontró el diálogo para agregar contenido. Abre app.getrecall.ai, inicia sesión y vuelve a intentarlo.",
+    };
+  }
+  // The dialog shell can appear before its URL field. Keep waiting inside that
+  // dialog instead of failing as soon as the shell renders.
+  const field = await wait("Esperando el campo de dirección", () => {
+    const current = findAddContentDialog(doc) ?? dialog;
+    return findUrlField(current);
+  });
   if (!field) {
     return {
       outcome: "unknown",
-      detail: "No se encontró el campo para pegar la dirección. Espera a que Recall termine de cargar y vuelve a intentarlo.",
+      detail: "No se encontró el campo para pegar la dirección dentro de Agregar contenido. La búsqueda de la biblioteca no se usa. Espera a que Recall termine de cargar y vuelve a intentarlo.",
     };
   }
+  const liveDialog =
+    (field.closest("[role='dialog'], [role='alertdialog'], dialog") as HTMLElement | null) ??
+    findAddContentDialog(doc) ??
+    dialog;
   field.focus();
   setNativeValue(field, pageUrl);
 
-  const submitRoot = findSubmitRoot(field, addButton);
   const saveButton = await wait("Buscando el botón de guardar", () =>
-    findSaveButton(submitRoot, addButton) ?? findSaveButton(doc, addButton),
+    findSaveButton(liveDialog, addButton),
   );
   const beforeConfirm = doc.body.innerText || "";
   if (saveButton) {

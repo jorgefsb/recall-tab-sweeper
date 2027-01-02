@@ -16,4 +16,10 @@ describe("url normalize", () => {
   it("strips tracking params and trailing slashes", () => {
     expect(canonicalizeUrl("https://Example.com/a/?utm_source=x")).toBe("https://example.com/a");
   });
+
+  it("does not treat URLs that differ only by hash as the same card", () => {
+    expect(urlsEquivalent("https://example.com/doc#a", "https://example.com/doc#b")).toBe(false);
+    expect(urlsEquivalent("https://example.com/doc#a", "https://example.com/doc#a")).toBe(true);
+    expect(canonicalizeUrl("https://example.com/doc#section")).toBe("https://example.com/doc#section");
+  });
 });

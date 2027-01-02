@@ -80,8 +80,26 @@ document.getElementById("save-active")?.addEventListener("click", () => {
 document.getElementById("close-after-save")?.addEventListener("change", (event) => {
   void onToggle(event);
 });
+async function openSweeperPanel(): Promise<void> {
+  // sidePanel.open must run from this click. A message to the service worker
+  // drops the user gesture, and Chrome then refuses to open the panel.
+  const current = await chrome.windows.getCurrent();
+  if (typeof current.id !== "number") {
+    setResult("No hay una ventana disponible para abrir el panel lateral.", "fail");
+    return;
+  }
+  try {
+    await chrome.sidePanel.open({ windowId: current.id });
+  } catch (error) {
+    setResult(
+      error instanceof Error ? error.message : "No se pudo abrir el panel de limpieza.",
+      "fail",
+    );
+  }
+}
+
 document.getElementById("open-sweeper")?.addEventListener("click", () => {
-  void send({ type: "OPEN_SIDE_PANEL" });
+  void openSweeperPanel();
 });
 document.getElementById("open-settings")?.addEventListener("click", () => {
   void chrome.runtime.openOptionsPage();

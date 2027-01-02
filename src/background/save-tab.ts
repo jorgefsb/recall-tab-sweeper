@@ -1,5 +1,5 @@
 import { isSavableUrl } from "../lib/url-filter";
-import { findCardBySourceUrl, pollForCard } from "../lib/recall-api";
+import { findCardBySourceUrl, LookupTimedOutError, pollForCard } from "../lib/recall-api";
 import type { SaveResult } from "../lib/types";
 import { loadApiKey, loadSettings } from "./storage";
 
@@ -84,7 +84,11 @@ export async function saveUrlThroughRecall(
 
   if (apiKey) {
     try {
-      const existing = await findCardBySourceUrl(pageUrl, { apiKey });
+      const existing = await findCardBySourceUrl(pageUrl, {
+        apiKey,
+        timeoutMs,
+        deadlineMs: Date.now() + timeoutMs,
+      });
       if (existing) {
         return {
           confirmed: true,
@@ -97,9 +101,10 @@ export async function saveUrlThroughRecall(
         };
       }
     } catch (error) {
+      const timedOut = error instanceof LookupTimedOutError;
       return {
         confirmed: false,
-        timedOut: false,
+        timedOut,
         cancelled: false,
         failed: true,
         alreadySaved: false,

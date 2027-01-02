@@ -15,6 +15,9 @@ export interface RecallApiClientOptions {
   /** Per-request deadline. Defaults to DEFAULT_FETCH_TIMEOUT_MS. */
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** Absolute deadline for a multi-page card lookup. */
+  deadlineMs?: number;
+  now?: () => number;
 }
 
 export interface CardsPage {
@@ -25,6 +28,13 @@ export interface CardsPage {
 }
 
 export class ApiKeyRejectedError extends Error {}
+
+export class LookupTimedOutError extends Error {
+  constructor() {
+    super("Se agotó el tiempo de espera al buscar la tarjeta en la API de Recall.");
+    this.name = "LookupTimedOutError";
+  }
+}
 
 function headers(apiKey: string): HeadersInit {
   return {
@@ -62,9 +72,20 @@ function abortAfter(ms: number, parent?: AbortSignal): { signal: AbortSignal; ca
   };
 }
 
+export const API_KEY_PREFIX_ERROR =
+  "Las llaves de Recall empiezan con sk_. Abre la sección API y MCP en la configuración de Recall.";
+
 export function apiKeyLooksValid(apiKey: string): boolean {
   const trimmed = apiKey.trim();
   return trimmed.startsWith("sk_") && trimmed.length > 8;
+}
+
+/** Empty clears the stored key. Any other value must look like a Recall key. */
+export function apiKeySaveRejection(apiKey: string): string | null {
+  const trimmed = apiKey.trim();
+  if (!trimmed) return null;
+  if (!apiKeyLooksValid(trimmed)) return API_KEY_PREFIX_ERROR;
+  return null;
 }
 
 export async function recallGetJson<T>(
@@ -115,7 +136,7 @@ export async function testRecallApiKey(
   const trimmed = apiKey.trim();
   if (!trimmed) return { ok: false, error: "Primero pega una llave de API de Recall." };
   if (!apiKeyLooksValid(trimmed)) {
-    return { ok: false, error: "Las llaves de Recall empiezan con sk_. Abre la sección API y MCP en la configuración de Recall." };
+    return { ok: false, error: API_KEY_PREFIX_ERROR };
   }
   try {
     const { data } = await recallGetJson<CardsPage>("/cards?limit=1", {
@@ -133,26 +154,64 @@ export function cardMatchesUrl(card: RecallCard, pageUrl: string): boolean {
   return urlsEquivalent(card.source_url, pageUrl);
 }
 
+const CARD_PAGE_LIMIT = 50;
+const CARD_PAGE_CAP = 40;
+
+function cardIsFreshEnough(card: RecallCard, notBeforeIso?: string): boolean {
+  if (!notBeforeIso || !card.created_at) return true;
+  const created = Date.parse(card.created_at);
+  const cutoff = Date.parse(notBeforeIso);
+  return Number.isNaN(created) || Number.isNaN(cutoff)
+    ? card.created_at >= notBeforeIso
+    : created >= cutoff;
+}
+
+function remainingLookupMs(options: RecallApiClientOptions): number | null {
+  if (typeof options.deadlineMs !== "number") return null;
+  const now = options.now ?? Date.now;
+  return options.deadlineMs - now();
+}
+
+function assertLookupBudget(options: RecallApiClientOptions): number | null {
+  const remaining = remainingLookupMs(options);
+  if (remaining !== null && remaining <= 0) {
+    throw new LookupTimedOutError();
+  }
+  return remaining;
+}
+
 export async function findCardBySourceUrl(
   pageUrl: string,
   options: RecallApiClientOptions,
   notBeforeIso?: string,
 ): Promise<RecallCard | null> {
   const needle = encodeURIComponent(sourceUrlContainsNeedle(pageUrl));
-  const { data } = await recallGetJson<CardsPage>(
-    `/cards?source_url_contains=${needle}&limit=50`,
-    options,
-  );
-  const match = (data.results ?? []).find((card) => {
-    if (!cardMatchesUrl(card, pageUrl)) return false;
-    if (!notBeforeIso || !card.created_at) return true;
-    const created = Date.parse(card.created_at);
-    const cutoff = Date.parse(notBeforeIso);
-    return Number.isNaN(created) || Number.isNaN(cutoff)
-      ? card.created_at >= notBeforeIso
-      : created >= cutoff;
-  });
-  return match ?? null;
+  let cursor: string | null = null;
+
+  for (let page = 0; page < CARD_PAGE_CAP; page += 1) {
+    const remaining = assertLookupBudget(options);
+    const requestTimeout =
+      remaining === null
+        ? options.timeoutMs
+        : Math.min(options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS, remaining);
+    const cursorParam: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
+    const pageResult: { data: CardsPage; base: string } = await recallGetJson<CardsPage>(
+      `/cards?source_url_contains=${needle}&limit=${CARD_PAGE_LIMIT}${cursorParam}`,
+      { ...options, timeoutMs: requestTimeout },
+    );
+    const data = pageResult.data;
+    const match = (data.results ?? []).find(
+      (card) => cardMatchesUrl(card, pageUrl) && cardIsFreshEnough(card, notBeforeIso),
+    );
+    if (match) {
+      assertLookupBudget(options);
+      return match;
+    }
+    if (!data.has_more || !data.next_cursor) return null;
+    cursor = data.next_cursor;
+  }
+
+  return null;
 }
 
 export interface PollForCardOptions extends RecallApiClientOptions {
@@ -197,15 +256,25 @@ export async function pollForCard(options: PollForCardOptions): Promise<{
         {
           ...options,
           timeoutMs: Math.min(DEFAULT_FETCH_TIMEOUT_MS, remaining),
+          deadlineMs: deadline,
+          now,
           signal: cancelCtl.signal,
         },
         options.notBeforeIso,
       );
-      if (card) return { card, timedOut: false, cancelled: false };
+      if (card) {
+        if (now() >= deadline) {
+          return { card: null, timedOut: true, cancelled: false };
+        }
+        return { card, timedOut: false, cancelled: false };
+      }
     } catch (error) {
       if (error instanceof ApiKeyRejectedError) throw error;
       if (options.isCancelled?.()) {
         return { card: null, timedOut: false, cancelled: true };
+      }
+      if (error instanceof LookupTimedOutError || now() >= deadline) {
+        return { card: null, timedOut: true, cancelled: false };
       }
     } finally {
       clearInterval(cancelTick);

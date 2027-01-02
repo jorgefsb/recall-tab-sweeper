@@ -3,7 +3,7 @@ import { defineManifest } from "@crxjs/vite-plugin";
 export default defineManifest({
   manifest_version: 3,
   name: "Recall Tab Sweeper",
-  version: "1.1.0",
+  version: "1.1.1",
   description:
     "Guarda tus pestañas una por una en Recall y ciérralas solo cuando Recall confirme que se guardaron.",
   minimum_chrome_version: "116",
@@ -56,9 +56,11 @@ export default defineManifest({
       description: "Guardar la pestaña activa en Recall y cerrarla si esa opción está activada",
     },
     "open-sweeper": {
+      // Alt+Shift+W is Chrome's Close tab group shortcut on Windows and Linux.
+      // Chrome records the suggestion and leaves the command unassigned.
       suggested_key: {
-        default: "Alt+Shift+W",
-        mac: "Alt+Shift+W",
+        default: "Alt+Shift+L",
+        mac: "Alt+Shift+L",
       },
       description: "Abrir el panel lateral de Recall Tab Sweeper",
     },

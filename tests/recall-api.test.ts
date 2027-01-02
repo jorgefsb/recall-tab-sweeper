@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   cardMatchesUrl,
   findCardBySourceUrl,
+  LookupTimedOutError,
   pollForCard,
   recallGetJson,
   testRecallApiKey,
@@ -79,6 +80,102 @@ describe("Recall API verification", () => {
       fetchImpl: async () => jsonResponse({ results: [] }),
     });
     expect(missing).toBeNull();
+  });
+
+  it("pages past the first 50 cards until the matching URL appears", async () => {
+    const requested: string[] = [];
+    const firstPage = Array.from({ length: 50 }, (_, index) => ({
+      id: `other_${index}`,
+      source_url: `https://example.com/other-${index}`,
+    }));
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = String(input);
+      requested.push(url);
+      if (url.includes("cursor=page-2")) {
+        return jsonResponse({
+          results: [{ id: "card_hash", source_url: "https://example.com/doc#b" }],
+          has_more: false,
+          next_cursor: null,
+        });
+      }
+      return jsonResponse({
+        results: firstPage,
+        has_more: true,
+        next_cursor: "page-2",
+      });
+    };
+
+    const found = await findCardBySourceUrl("https://example.com/doc#b", {
+      apiKey: "sk_testkey_value",
+      fetchImpl,
+      bases: ["https://example.test/api/v1"],
+    });
+    expect(found?.id).toBe("card_hash");
+    expect(requested).toHaveLength(2);
+    expect(requested[1]).toContain("cursor=page-2");
+
+    const otherHash = await findCardBySourceUrl("https://example.com/doc#a", {
+      apiKey: "sk_testkey_value",
+      fetchImpl,
+      bases: ["https://example.test/api/v1"],
+    });
+    expect(otherHash).toBeNull();
+  });
+
+  it("does not confirm a paginated lookup after the save deadline", async () => {
+    let time = 0;
+    let calls = 0;
+    const fetchImpl: typeof fetch = async (input) => {
+      calls += 1;
+      time += 8;
+      const url = String(input);
+      if (url.includes("cursor=page-3")) {
+        return jsonResponse({
+          results: [{ id: "late_card", source_url: "https://example.com/late" }],
+          has_more: false,
+          next_cursor: null,
+        });
+      }
+      if (url.includes("cursor=page-2")) {
+        return jsonResponse({
+          results: [{ id: "other_2", source_url: "https://example.com/other-2" }],
+          has_more: true,
+          next_cursor: "page-3",
+        });
+      }
+      return jsonResponse({
+        results: [{ id: "other_1", source_url: "https://example.com/other-1" }],
+        has_more: true,
+        next_cursor: "page-2",
+      });
+    };
+
+    await expect(
+      findCardBySourceUrl("https://example.com/late", {
+        apiKey: "sk_testkey_value",
+        fetchImpl,
+        bases: ["https://example.test/api/v1"],
+        timeoutMs: 10,
+        deadlineMs: 10,
+        now: () => time,
+      }),
+    ).rejects.toBeInstanceOf(LookupTimedOutError);
+
+    time = 0;
+    calls = 0;
+    const polled = await pollForCard({
+      apiKey: "sk_testkey_value",
+      pageUrl: "https://example.com/late",
+      timeoutMs: 10,
+      intervalMs: 1,
+      fetchImpl,
+      bases: ["https://example.test/api/v1"],
+      sleep: async () => undefined,
+      now: () => time,
+    });
+    expect(polled.card).toBeNull();
+    expect(polled.timedOut).toBe(true);
+    expect(calls).toBeLessThan(3);
   });
 
   it.each([
