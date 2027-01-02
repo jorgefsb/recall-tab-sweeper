@@ -81,6 +81,46 @@ describe("Recall API verification", () => {
     expect(missing).toBeNull();
   });
 
+  it("pages past the first 50 cards until the matching URL appears", async () => {
+    const requested: string[] = [];
+    const firstPage = Array.from({ length: 50 }, (_, index) => ({
+      id: `other_${index}`,
+      source_url: `https://example.com/other-${index}`,
+    }));
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = String(input);
+      requested.push(url);
+      if (url.includes("cursor=page-2")) {
+        return jsonResponse({
+          results: [{ id: "card_hash", source_url: "https://example.com/doc#b" }],
+          has_more: false,
+          next_cursor: null,
+        });
+      }
+      return jsonResponse({
+        results: firstPage,
+        has_more: true,
+        next_cursor: "page-2",
+      });
+    };
+
+    const found = await findCardBySourceUrl("https://example.com/doc#b", {
+      apiKey: "sk_testkey_value",
+      fetchImpl,
+      bases: ["https://example.test/api/v1"],
+    });
+    expect(found?.id).toBe("card_hash");
+    expect(requested).toHaveLength(2);
+    expect(requested[1]).toContain("cursor=page-2");
+
+    const otherHash = await findCardBySourceUrl("https://example.com/doc#a", {
+      apiKey: "sk_testkey_value",
+      fetchImpl,
+      bases: ["https://example.test/api/v1"],
+    });
+    expect(otherHash).toBeNull();
+  });
+
   it.each([
     ["ignores old cards until timeout", "2026-01-01T09:59:59Z", false],
     ["confirms a new card on the next poll", "2026-01-01T10:00:01Z", true],

@@ -25,11 +25,87 @@ describe("Recall web-app helpers", () => {
   it("finds Add and URL controls in a mock Add Content dialog", () => {
     document.body.innerHTML = `
       <button>Add</button>
-      <input placeholder="Paste a URL" />
-      <button>Save to Recall</button>
+      <div role="dialog" aria-label="Add Content">
+        <input placeholder="Paste a URL" />
+        <button>Save to Recall</button>
+      </div>
     `;
     expect(findAddButton(document)?.textContent).toBe("Add");
     expect((findUrlField(document) as HTMLInputElement).placeholder).toMatch(/url/i);
+  });
+
+  it("does not choose the library search when Add Content is open", async () => {
+    document.body.innerHTML = `
+      <input id="library-search" placeholder="Search your content" />
+      <button id="add">Add</button>
+    `;
+    const search = document.getElementById("library-search") as HTMLInputElement;
+    document.getElementById("add")?.addEventListener("click", () => {
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      dialog.setAttribute("aria-label", "Add Content");
+      dialog.innerHTML = `
+        <input id="add-url" placeholder="Paste a URL" />
+        <button id="save">Save to Recall</button>
+      `;
+      document.body.append(dialog);
+      dialog.querySelector("#save")?.addEventListener("click", () => {
+        const toast = document.createElement("div");
+        toast.textContent = "Page saved";
+        document.body.append(toast);
+      });
+    });
+
+    expect(findUrlField(document)).toBeNull();
+
+    const result = await runAddContentFlow(
+      document,
+      "https://app.getrecall.ai/home",
+      "https://example.com/from-dialog",
+      { timeoutMs: 5_000 },
+    );
+    expect(result.outcome).toBe("saved");
+    expect(search.value).toBe("");
+    expect((document.getElementById("add-url") as HTMLInputElement).value).toBe(
+      "https://example.com/from-dialog",
+    );
+  });
+
+  it("recognizes Spanish Add, save, and success copy", async () => {
+    document.body.innerHTML = `
+      <input placeholder="Buscar en tu biblioteca" />
+      <button id="add">Agregar contenido</button>
+    `;
+    document.getElementById("add")?.addEventListener("click", () => {
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      dialog.setAttribute("aria-label", "Agregar contenido");
+      dialog.innerHTML = `
+        <input id="add-url" placeholder="Pega una dirección" />
+        <button id="save">Guardar en Recall</button>
+      `;
+      document.body.append(dialog);
+      dialog.querySelector("#save")?.addEventListener("click", () => {
+        const toast = document.createElement("div");
+        toast.textContent = "Guardado en Recall";
+        document.body.append(toast);
+      });
+    });
+
+    expect(findAddButton(document)?.textContent).toBe("Agregar contenido");
+    const result = await runAddContentFlow(
+      document,
+      "https://app.recall.it/home",
+      "https://example.com/es",
+      { timeoutMs: 5_000 },
+    );
+    expect(result.outcome).toBe("saved");
+    expect((document.querySelector('input[placeholder="Buscar en tu biblioteca"]') as HTMLInputElement).value).toBe("");
+  });
+
+  it("treats Spanish library copy as a duplicate, not a new save", () => {
+    expect(interpretOutcome("Guardado en Recall")).toBe("saved");
+    expect(interpretOutcome("Ya está en tu biblioteca")).toBe("duplicate");
   });
 
   it("does not treat the Add opener as the save button", () => {

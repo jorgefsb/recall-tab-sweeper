@@ -45,7 +45,7 @@ function youtubeVideoId(url: URL): string | null {
 
 export function canonicalizeUrl(raw: string): string {
   const url = new URL(raw);
-  url.hash = "";
+  const hash = url.hash;
   url.hostname = url.hostname.toLowerCase();
   if (
     (url.protocol === "http:" && url.port === "80") ||
@@ -59,7 +59,7 @@ export function canonicalizeUrl(raw: string): string {
   if (isYouTubeHost(url.hostname)) {
     const id = youtubeVideoId(url);
     if (id) {
-      return `https://www.youtube.com/watch?v=${id}`;
+      return `https://www.youtube.com/watch?v=${id}${hash}`;
     }
   }
   for (const key of [...url.searchParams.keys()]) {
@@ -67,6 +67,7 @@ export function canonicalizeUrl(raw: string): string {
       url.searchParams.delete(key);
     }
   }
+  url.hash = hash;
   return url.toString();
 }
 
@@ -86,6 +87,7 @@ export function sourceUrlContainsNeedle(raw: string): string {
   try {
     const canonical = canonicalizeUrl(raw);
     const url = new URL(canonical);
+    url.hash = "";
     if (isYouTubeHost(url.hostname)) {
       const id = url.searchParams.get("v");
       if (id) return `watch?v=${id}`;

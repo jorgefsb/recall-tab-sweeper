@@ -2,6 +2,8 @@ import { shouldCloseTab, tabUrlStillMatchesSaved } from "../lib/close-policy";
 import { isExtensionMessage, type ExtensionResponse } from "../lib/messages";
 import { countByStatus, retryableItems, runSequentialSweep } from "../lib/queue";
 import { testRecallApiKey } from "../lib/recall-api";
+import { interruptStaleRunner } from "../lib/runner-recovery";
+import { createSaveLock, saveLockBusyMessage } from "../lib/save-lock";
 import { isSavableUrl } from "../lib/url-filter";
 import type { RunnerState, SweepItem } from "../lib/types";
 import { listCandidateTabs } from "./list-tabs";
@@ -18,7 +20,22 @@ import {
 let paused = false;
 let cancelled = false;
 let running = false;
+const saveLock = createSaveLock();
 const pauseWaiters: Array<() => void> = [];
+
+async function recoverInterruptedSweep(): Promise<RunnerState> {
+  const state = await loadRunnerState();
+  if (running || saveLock.current()) return state;
+  const recovered = interruptStaleRunner(state, false);
+  if (!recovered) return state;
+  const latest = await loadRunnerState();
+  if (running || saveLock.current() || latest.lastUpdatedAt !== state.lastUpdatedAt) {
+    return latest;
+  }
+  await persistState(recovered);
+  await chrome.alarms.clear("sweeper-tick");
+  return recovered;
+}
 
 function wakePauseWaiters(): void {
   const waiters = pauseWaiters.splice(0, pauseWaiters.length);
@@ -58,6 +75,18 @@ async function closeTabIfUnchanged(tabId: number, savedUrl: string): Promise<voi
 }
 
 async function saveActiveTab(): Promise<ExtensionResponse> {
+  if (!saveLock.tryAcquire("single")) {
+    return { ok: false, error: saveLockBusyMessage(saveLock.current()) };
+  }
+
+  try {
+    return await saveActiveTabLocked();
+  } finally {
+    saveLock.release("single");
+  }
+}
+
+async function saveActiveTabLocked(): Promise<ExtensionResponse> {
   const settings = await loadSettings();
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id || !tab.url) {
@@ -100,8 +129,8 @@ async function saveActiveTab(): Promise<ExtensionResponse> {
 }
 
 async function startSweep(items: SweepItem[], autoClose: boolean): Promise<ExtensionResponse> {
-  if (running) {
-    return { ok: false, error: "Ya hay una limpieza en curso. Primero ponla en pausa o cancélala." };
+  if (!saveLock.tryAcquire("sweep")) {
+    return { ok: false, error: saveLockBusyMessage(saveLock.current()) };
   }
   const queued = items.filter((item) => isSavableUrl(item.url)).map((item) => ({
     ...item,
@@ -109,6 +138,7 @@ async function startSweep(items: SweepItem[], autoClose: boolean): Promise<Exten
     error: undefined,
   }));
   if (queued.length === 0) {
+    saveLock.release("sweep");
     return { ok: false, error: "Selecciona al menos una pestaña que se pueda guardar." };
   }
 
@@ -122,6 +152,7 @@ async function startSweep(items: SweepItem[], autoClose: boolean): Promise<Exten
     const apiKey = await loadApiKey();
     if (!apiKey && !settings.allowUiOnlyConfirmation) {
       running = false;
+      saveLock.release("sweep");
       return {
         ok: false,
         error: "Antes de iniciar la limpieza, agrega una llave de API de Recall en Configuración para verificar cada guardado.",
@@ -129,6 +160,7 @@ async function startSweep(items: SweepItem[], autoClose: boolean): Promise<Exten
     }
   } catch (error) {
     running = false;
+    saveLock.release("sweep");
     throw error;
   }
 
@@ -136,6 +168,7 @@ async function startSweep(items: SweepItem[], autoClose: boolean): Promise<Exten
     await chrome.alarms.create("sweeper-tick", { periodInMinutes: 0.5 });
   } catch (error) {
     running = false;
+    saveLock.release("sweep");
     throw error;
   }
 
@@ -153,6 +186,7 @@ async function startSweep(items: SweepItem[], autoClose: boolean): Promise<Exten
     await persistState(initial);
   } catch (error) {
     running = false;
+    saveLock.release("sweep");
     await chrome.alarms.clear("sweeper-tick");
     throw error;
   }
@@ -195,6 +229,7 @@ async function startSweep(items: SweepItem[], autoClose: boolean): Promise<Exten
       running = false;
       paused = false;
       cancelled = false;
+      saveLock.release("sweep");
       await chrome.alarms.clear("sweeper-tick");
       await persistState({ ...state, status: "idle" });
     })
@@ -202,14 +237,18 @@ async function startSweep(items: SweepItem[], autoClose: boolean): Promise<Exten
       running = false;
       paused = false;
       cancelled = false;
+      saveLock.release("sweep");
       await chrome.alarms.clear("sweeper-tick");
+      const state = await loadRunnerState();
+      const recovered = interruptStaleRunner(state, false);
+      if (recovered) await persistState(recovered);
     });
 
   return { ok: true, state: initial };
 }
 
 async function retryFailed(): Promise<ExtensionResponse> {
-  const current = await loadRunnerState();
+  const current = await recoverInterruptedSweep();
   const retry = retryableItems(current.items);
   if (retry.length === 0) {
     return { ok: false, error: "No hay pestañas fallidas para reintentar." };
@@ -228,6 +267,7 @@ async function openSidePanel(): Promise<ExtensionResponse> {
 
 chrome.runtime.onInstalled.addListener(() => {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
+  void recoverInterruptedSweep();
 });
 
 chrome.runtime.onConnect.addListener((port) => {
@@ -271,6 +311,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       case "START_SWEEP":
         return startSweep(message.items, message.autoClose);
       case "PAUSE_SWEEP":
+        if (!running) return { ok: true, state: await recoverInterruptedSweep() };
         paused = true;
         {
           const state = await loadRunnerState();
@@ -278,6 +319,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }
         return { ok: true, state: await loadRunnerState() };
       case "RESUME_SWEEP":
+        if (!running) return { ok: true, state: await recoverInterruptedSweep() };
         paused = false;
         wakePauseWaiters();
         {
@@ -286,6 +328,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }
         return { ok: true, state: await loadRunnerState() };
       case "CANCEL_SWEEP":
+        if (!running) return { ok: true, state: await recoverInterruptedSweep() };
         cancelled = true;
         paused = false;
         wakePauseWaiters();
@@ -293,7 +336,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       case "RETRY_FAILED":
         return retryFailed();
       case "GET_RUNNER_STATE":
-        return { ok: true, state: await loadRunnerState() };
+        return { ok: true, state: await recoverInterruptedSweep() };
       case "OPEN_SIDE_PANEL":
         return openSidePanel();
       case "GET_SETTINGS":
@@ -333,3 +376,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
+void recoverInterruptedSweep();
+chrome.runtime.onStartup.addListener(() => {
+  void recoverInterruptedSweep();
+});

@@ -3,7 +3,7 @@ import { defineManifest } from "@crxjs/vite-plugin";
 export default defineManifest({
   manifest_version: 3,
   name: "Recall Tab Sweeper",
-  version: "1.1.0",
+  version: "1.1.1",
   description:
     "Guarda tus pestañas una por una en Recall y ciérralas solo cuando Recall confirme que se guardaron.",
   minimum_chrome_version: "116",

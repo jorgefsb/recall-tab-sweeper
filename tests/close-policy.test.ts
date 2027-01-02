@@ -91,6 +91,9 @@ describe("close policy", () => {
     expect(
       tabUrlStillMatchesSaved("https://other.example/", undefined, "https://example.com/a"),
     ).toBe(false);
+    expect(
+      tabUrlStillMatchesSaved("https://example.com/doc#b", undefined, "https://example.com/doc#a"),
+    ).toBe(false);
     expect(tabUrlStillMatchesSaved(undefined, undefined, "https://example.com/a")).toBe(false);
     expect(
       tabUrlStillMatchesSaved(
