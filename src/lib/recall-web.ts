@@ -1,10 +1,11 @@
 export type UiOutcome = "saved" | "duplicate" | "error" | "signed-out" | "unknown";
 
-const ADD_LABEL = /^(add|add content|\+|new)$/i;
+const ADD_LABEL = /^(add(?:\s*[(\[]?\s*ctrl\s*\+?\s*k\s*[)\]]?)?|add content)$/i;
 const SAVE_LABEL =
   /^(save|save to recall|import|submit|save \d+ cards?|guardar|guardar en recall)$/i;
 const CANCEL_LABEL = /^(cancel|close|back|not now)$/i;
-const URL_PLACEHOLDER = /url|link|paste|http|website|content/i;
+const LINK_PROMPT = /^paste up to 10 links\b/i;
+const URL_PLACEHOLDER = /url|\blinks?\b|https?:|website/i;
 
 export function isSignedOut(doc: Document, href: string): boolean {
   const url = href.toLowerCase();
@@ -25,10 +26,11 @@ export function isSignedOut(doc: Document, href: string): boolean {
 }
 
 function visible(el: Element): boolean {
-  const html = el as HTMLElement;
-  if (html.hidden) return false;
-  const style = html.style;
-  if (style.display === "none" || style.visibility === "hidden") return false;
+  if (el.closest('[hidden], [aria-hidden="true"], dialog:not([open])')) return false;
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+  }
   return true;
 }
 
@@ -52,56 +54,100 @@ export function findClickableByLabel(
 ): HTMLElement | null {
   const nodes = [...root.querySelectorAll("button, [role='button'], a, input[type='submit']")];
   for (const node of nodes) {
-    if (!visible(node)) continue;
     if (skip && (node === skip || skip.contains(node))) continue;
     const label = labelOf(node);
     if (!label) continue;
     if (exclude?.test(label)) continue;
-    if (pattern.test(label)) return node as HTMLElement;
+    if (pattern.test(label) && visible(node)) return node as HTMLElement;
   }
   return null;
 }
 
 export function findAddButton(root: ParentNode): HTMLElement | null {
-  return (
-    findClickableByLabel(root, ADD_LABEL) ??
-    (root.querySelector('[data-testid*="add" i], [aria-label*="Add" i]') as HTMLElement | null)
-  );
+  const button = findClickableByLabel(root, ADD_LABEL);
+  return button?.closest(':disabled, [disabled], [aria-disabled="true"], [inert]') ? null : button;
 }
 
-export function findUrlField(root: ParentNode): HTMLElement | null {
-  const candidates = [
-    ...root.querySelectorAll(
-      'input[type="url"], input[type="text"], input:not([type]), textarea, [contenteditable="true"], [role="textbox"]',
-    ),
-  ];
-  for (const node of candidates) {
-    if (!visible(node)) continue;
-    const el = node as HTMLInputElement;
-    const hint = `${el.placeholder ?? ""} ${el.name ?? ""} ${el.id ?? ""} ${el.getAttribute("aria-label") ?? ""}`;
-    if (URL_PLACEHOLDER.test(hint) || el.type === "url") return el;
+const DIALOG = '[role="dialog"], [aria-modal="true"], dialog[open]';
+const CONTAINER = "form, section, div";
+function hasAddTitle(root: Element): boolean {
+  if (/^add content$/i.test(root.getAttribute("aria-label")?.trim() ?? "")) return true;
+  const stack = [root];
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (node.matches("button,[role=button]")) continue;
+    for (const child of node.childNodes) {
+      if (child instanceof Element) stack.push(child);
+      else if (child.nodeType === 3 && /^add content$/i.test(child.textContent?.trim() ?? "") && visible(node)) return true;
+    }
   }
-  return (candidates.find((node) => visible(node)) as HTMLElement | undefined) ?? null;
+  return false;
 }
 
-export function findSubmitRoot(
-  field: HTMLElement,
-  exclude?: Element | null,
-): ParentNode {
-  const dialog = field.closest("form, [role='dialog'], [role='alertdialog'], dialog");
-  if (dialog) return dialog;
-  let node: HTMLElement | null = field.parentElement;
-  while (node) {
-    if (findSaveButton(node, exclude)) return node;
-    node = node.parentElement;
+function hasDialogName(dialog: Element): boolean {
+  return Boolean(dialog.querySelector('h1,h2,h3,[role="heading"]') || dialog.hasAttribute("aria-label"));
+}
+
+const SEARCH = 'input[type="search"], [role="searchbox"], [role="search"], ' +
+  '[placeholder*="search" i], [placeholder*="buscar" i], [aria-label*="search" i], [aria-label*="buscar" i]';
+
+const FIELD = 'input[type="url"], input[type="text"], input:not([type]), textarea, [contenteditable="true"], [role="textbox"]';
+
+function fieldIn(container: Element): HTMLElement | null {
+  const fields = container.querySelectorAll<HTMLElement>(FIELD);
+  let fallback: HTMLElement | null = null;
+  for (const el of fields) {
+    if (el.closest(SEARCH) || el.matches(":disabled, [readonly]") || !visible(el)) continue;
+    const hint = ["placeholder", "name", "id", "aria-label"].map(key => el.getAttribute(key)).join(" ");
+    if (/search|buscar/i.test(hint)) continue;
+    if (LINK_PROMPT.test(el.getAttribute("placeholder") ?? "")) return el;
+    if (URL_PLACEHOLDER.test(hint) || el.matches('input[type="url"]')) fallback ??= el;
   }
-  return field.ownerDocument ?? field;
+  return fallback;
+}
+
+function findTarget(doc: Document, before?: { dialogs: Set<Element>; containers: Set<Element>; opener: HTMLElement }) {
+  const dialogs = [...doc.querySelectorAll(DIALOG)].filter(el => !before?.dialogs.has(el) && visible(el));
+  const candidates = [...dialogs];
+  if (before) {
+    // Walk only editor ancestors. A remounted library may contain other URL inputs.
+    const seen = new Set<Element>();
+    for (const field of doc.querySelectorAll(FIELD)) {
+      if (field.closest(SEARCH) || field.closest(DIALOG)) continue;
+      for (let el = field.closest(CONTAINER); el; el = el.parentElement?.closest(CONTAINER) ?? null) {
+        if (seen.has(el) || before.containers.has(el)) break;
+        seen.add(el);
+        if (el.querySelector(`${SEARCH}, main, nav, [role="main"], ${DIALOG}`) || findClickableByLabel(el, ADD_LABEL)) break;
+        candidates.push(el);
+      }
+    }
+  }
+  const titled = candidates.filter(hasAddTitle);
+  for (const dialog of titled.length ? titled : candidates) {
+    if (!titled.length) {
+      if (hasDialogName(dialog)) continue;
+      // Retain the legacy Save editor only when no explicit modal is loading.
+      if (!dialog.matches(DIALOG) && (!before?.opener.isConnected || dialogs.length || !findSaveButton(dialog))) continue;
+    }
+    const field = fieldIn(dialog);
+    if (field) return { dialog, field, titled: titled.length > 0 };
+  }
+  return null;
+}
+
+export function findUrlField(doc: Document): HTMLElement | null {
+  return findTarget(doc)?.field ?? null;
 }
 
 export function findSaveButton(
   root: ParentNode,
   exclude?: Element | null,
+  titled?: boolean,
 ): HTMLElement | null {
+  if (root instanceof Element && ((titled ?? hasAddTitle(root)) || (root.matches(DIALOG) && !hasDialogName(root)))) {
+    const create = findClickableByLabel(root, /^create$/i, CANCEL_LABEL, exclude);
+    if (create) return create;
+  }
   return findClickableByLabel(root, SAVE_LABEL, CANCEL_LABEL, exclude);
 }
 
@@ -124,15 +170,13 @@ export function textAdded(before: string, after: string): string {
 }
 
 export function interpretOutcome(text: string): UiOutcome {
-  const t = text.replace(/\s+/g, " ").trim();
+  const t = text.replace(/\bno (?:errors?|issues?|problems?)\b[.!]?/gi, "").replace(/\s+/g, " ").trim();
   if (!t) return "unknown";
   if (/sign in|log in to continue|session expired/i.test(t) && /recall/i.test(t)) {
     return "signed-out";
   }
-  if (
-    /already (saved|exists|in your (library|knowledge))|open card|duplicate/i.test(t)
-  ) {
-    return "duplicate";
+  if (/\b(?:not|never|no|unsuccessfully|failed|unable|cannot|couldn['’]t|wasn['’]t|isn['’]t|didn['’]t)\b/i.test(t)) {
+    return "error";
   }
   if (
     /couldn't add|could not add|failed to (save|add)|unable to (save|add)|something went wrong|not supported|invalid url/i.test(
@@ -141,8 +185,11 @@ export function interpretOutcome(text: string): UiOutcome {
   ) {
     return "error";
   }
+  if (/^(?:already (?:saved|exists|in your (?:library|knowledge))|duplicate(?: card)?)[.!]?(?: open card)?$/i.test(t)) {
+    return "duplicate";
+  }
   if (
-    /saved to recall|page saved|card created|added to (your )?(library|knowledge)|successfully (saved|added)/i.test(
+    /^(?:saved to recall|page saved|card created|added to (your )?(library|knowledge)|successfully (saved|added))[.!]?(?: open card)?$/i.test(
       t,
     )
   ) {
@@ -172,7 +219,7 @@ export interface WebSaveProgress {
 
 /**
  * Drive Recall's documented in-app Add Content flow (paste one URL).
- * Confirmation is inferred only from Recall's own UI copy, never invented.
+ * API mode returns immediately after submission for background verification.
  */
 export async function runAddContentFlow(
   doc: Document,
@@ -180,12 +227,13 @@ export async function runAddContentFlow(
   pageUrl: string,
   options: {
     timeoutMs: number;
+    confirmViaApi?: boolean;
     now?: () => number;
     sleep?: (ms: number) => Promise<void>;
     isCancelled?: () => boolean;
     onProgress?: (progress: WebSaveProgress) => void;
   },
-): Promise<{ outcome: UiOutcome; detail: string }> {
+): Promise<{ outcome: UiOutcome | "submitted"; detail: string }> {
   const now = options.now ?? (() => Date.now());
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const deadline = now() + options.timeoutMs;
@@ -224,27 +272,46 @@ export async function runAddContentFlow(
       detail: "No se encontró el botón para agregar contenido. Abre app.getrecall.ai, inicia sesión y vuelve a intentarlo.",
     };
   }
+  const before = {
+    opener: addButton,
+    dialogs: new Set([...doc.querySelectorAll(DIALOG)].filter(visible)),
+    containers: new Set([...doc.querySelectorAll(CONTAINER)].filter(el => !el.closest('[hidden], [aria-hidden="true"]'))),
+  };
+  const cancelled = { outcome: "error" as const, detail: "Se canceló el guardado." };
+  if (options.isCancelled?.()) return cancelled;
   addButton.click();
 
-  const field = await wait("Esperando el campo de dirección", () => findUrlField(doc));
-  if (!field) {
+  const target = await wait("Esperando el diálogo para agregar contenido", () => findTarget(doc, before));
+  if (!target) {
     return {
       outcome: "unknown",
-      detail: "No se encontró el campo para pegar la dirección. Espera a que Recall termine de cargar y vuelve a intentarlo.",
+      detail: "No se encontró el campo de URL en el diálogo para agregar contenido. No se escribió nada. Espera a que Recall termine de cargar y vuelve a intentarlo.",
     };
   }
+  const { dialog, field, titled } = target;
+  if (options.isCancelled?.() || !dialog.contains(field) || !field.isConnected) return cancelled;
   field.focus();
   setNativeValue(field, pageUrl);
 
-  const submitRoot = findSubmitRoot(field, addButton);
-  const saveButton = await wait("Buscando el botón de guardar", () =>
-    findSaveButton(submitRoot, addButton) ?? findSaveButton(doc, addButton),
-  );
-  const beforeConfirm = doc.body.innerText || "";
-  if (saveButton) {
-    saveButton.click();
-  } else {
-    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  const enabled = (button: HTMLElement) =>
+    button.isConnected && visible(button) && dialog.contains(button) &&
+    !button.closest(':disabled, [disabled], [aria-disabled="true"], [inert]');
+  const saveButton = await wait("Esperando que se habilite el botón de guardar", () => {
+    const button = findSaveButton(dialog, addButton, titled);
+    return button && enabled(button) ? button : null;
+  });
+  if (options.isCancelled?.()) return cancelled;
+  if (!saveButton || !enabled(saveButton)) {
+    return { outcome: "unknown", detail: "No se encontró un botón de guardado habilitado en el diálogo." };
+  }
+  const value = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement ? field.value : field.textContent;
+  if (!options.confirmViaApi && (!field.isConnected || value !== pageUrl)) {
+    return { outcome: "unknown", detail: "No se pudo verificar la dirección ingresada." };
+  }
+  const beforeConfirm = options.confirmViaApi ? "" : doc.body.innerText || "";
+  saveButton.click();
+  if (options.confirmViaApi) {
+    return { outcome: "submitted", detail: "Solicitud enviada. Falta confirmar el guardado por API." };
   }
 
   options.onProgress?.({ step: "Esperando la confirmación de Recall" });

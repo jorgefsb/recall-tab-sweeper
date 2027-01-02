@@ -17,7 +17,9 @@ import {
 
 let paused = false;
 let cancelled = false;
-let running = false;
+let owner: "single" | "batch" | null = null;
+let latest: RunnerState | undefined;
+
 const pauseWaiters: Array<() => void> = [];
 
 function wakePauseWaiters(): void {
@@ -43,31 +45,74 @@ async function setBadge(state: RunnerState): Promise<void> {
   await chrome.action.setBadgeText({ text: String(remaining) });
 }
 
-async function persistState(state: RunnerState): Promise<void> {
-  await saveRunnerState(state);
-  await setBadge(state);
+async function showError(): Promise<void> {
+  await chrome.action.setBadgeText({ text: "!" }).catch(() => undefined);
 }
 
-async function closeTabIfUnchanged(tabId: number, savedUrl: string): Promise<void> {
+async function recoverInterrupted(): Promise<void> {
+  const state = await loadRunnerState();
+  if (state.status === "idle") return;
+  state.status = "idle";
+  state.currentId = null;
+  for (const item of state.items) {
+    if (item.status === "saving" || item.status === "queued") {
+      item.status = "failed-kept";
+      item.error = "Proceso interrumpido. Verifica la pestaña antes de reintentar.";
+    }
+  }
+  await saveRunnerState(state);
+  await chrome.alarms.clear("sweeper-tick");
+  await showError();
+}
+
+let writes = recoverInterrupted();
+void writes.catch(showError);
+
+function persistState(state: RunnerState): Promise<void> {
+  const snapshot: RunnerState = {
+    ...state,
+    status: state.status === "idle" ? "idle" : cancelled ? "cancelling" : paused ? "paused" : "running",
+  };
+  latest = snapshot;
+  writes = writes.catch(showError).then(async () => {
+    await saveRunnerState(snapshot);
+    await setBadge(snapshot).catch(showError);
+  });
+  return writes;
+}
+
+async function closeTabIfUnchanged(tabId: number, savedUrl: string, skipPinned = false): Promise<void> {
   const tab = await chrome.tabs.get(tabId).catch(() => null);
-  if (!tab) return;
+  if (!tab) throw new Error("La pestaña ya no está disponible.");
+  if (owner === "batch" && (paused || cancelled)) throw new Error("Cierre detenido.");
+  if (skipPinned && tab.pinned) throw new Error("La pestaña está fijada.");
   if (!tabUrlStillMatchesSaved(tab.url, tab.pendingUrl, savedUrl)) {
     throw new Error("La pestaña cambió de dirección; no se cerró.");
   }
   await chrome.tabs.remove(tabId);
 }
 
-async function saveActiveTab(): Promise<ExtensionResponse> {
+async function saveActiveTab(commandTab?: chrome.tabs.Tab): Promise<ExtensionResponse> {
+  const tab = commandTab ?? (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
   const settings = await loadSettings();
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id || !tab.url) {
     return { ok: false, error: "No hay una pestaña activa para guardar." };
+  }
+  if (!tabUrlStillMatchesSaved(tab.url, tab.pendingUrl, tab.url)) {
+    return { ok: false, error: "La pestaña está cambiando de dirección." };
   }
   if (!isSavableUrl(tab.url)) {
     return { ok: false, error: "No se pueden guardar páginas internas del navegador ni de Recall." };
   }
 
-  const result = await saveUrlThroughRecall(tab.url);
+  const selected = tab.url;
+  const selectedId = tab.id;
+  const result = await saveUrlThroughRecall(selected, {
+    beforeSend: async () => {
+      const live = await chrome.tabs.get(selectedId);
+      return tabUrlStillMatchesSaved(live.url, live.pendingUrl, selected);
+    },
+  });
   const close = shouldCloseTab({
     saveConfirmed: result.confirmed,
     autoClose: settings.closeActiveAfterSave,
@@ -77,7 +122,7 @@ async function saveActiveTab(): Promise<ExtensionResponse> {
   });
 
   let closed = false;
-  if (close && tab.id) {
+  if (close && result.cardId && tab.id) {
     try {
       await closeTabIfUnchanged(tab.id, result.savedUrl ?? tab.url);
       closed = true;
@@ -100,9 +145,7 @@ async function saveActiveTab(): Promise<ExtensionResponse> {
 }
 
 async function startSweep(items: SweepItem[], autoClose: boolean): Promise<ExtensionResponse> {
-  if (running) {
-    return { ok: false, error: "Ya hay una limpieza en curso. Primero ponla en pausa o cancélala." };
-  }
+  await writes.catch(showError);
   const queued = items.filter((item) => isSavableUrl(item.url)).map((item) => ({
     ...item,
     status: "queued" as const,
@@ -112,33 +155,12 @@ async function startSweep(items: SweepItem[], autoClose: boolean): Promise<Exten
     return { ok: false, error: "Selecciona al menos una pestaña que se pueda guardar." };
   }
 
-  running = true;
-  cancelled = false;
-  paused = false;
-
-  let settings;
-  try {
-    settings = await loadSettings();
-    const apiKey = await loadApiKey();
-    if (!apiKey && !settings.allowUiOnlyConfirmation) {
-      running = false;
-      return {
-        ok: false,
-        error: "Antes de iniciar la limpieza, agrega una llave de API de Recall en Configuración para verificar cada guardado.",
-      };
-    }
-  } catch (error) {
-    running = false;
-    throw error;
+  const settings = await loadSettings();
+  const apiKey = await loadApiKey();
+  if (!apiKey && !settings.allowUiOnlyConfirmation) {
+    return { ok: false, error: "Agrega una llave de API de Recall en Configuración." };
   }
-
-  try {
-    await chrome.alarms.create("sweeper-tick", { periodInMinutes: 0.5 });
-  } catch (error) {
-    running = false;
-    throw error;
-  }
-
+  await chrome.alarms.create("sweeper-tick", { periodInMinutes: 0.5 });
   const initial: RunnerState = {
     status: "running",
     items: queued,
@@ -152,12 +174,11 @@ async function startSweep(items: SweepItem[], autoClose: boolean): Promise<Exten
   try {
     await persistState(initial);
   } catch (error) {
-    running = false;
     await chrome.alarms.clear("sweeper-tick");
     throw error;
   }
 
-  void runSequentialSweep(
+  const sweep = runSequentialSweep(
     {
       items: queued,
       autoClose,
@@ -167,58 +188,81 @@ async function startSweep(items: SweepItem[], autoClose: boolean): Promise<Exten
     {
       save: async (item) => {
         const live = await chrome.tabs.get(item.tabId).catch(() => null);
-        const url = live?.url && isSavableUrl(live.url) ? live.url : item.url;
-        if (!live) {
+        if (!live || !tabUrlStillMatchesSaved(live.url, live.pendingUrl, item.url) ||
+            (settings.skipPinned && live.pinned)) {
           return {
-            confirmed: false,
-            timedOut: false,
-            cancelled: cancelled,
-            failed: true,
-            alreadySaved: false,
-            error: "La pestaña se cerró antes de que se pudiera guardar.",
+            confirmed: false, timedOut: false, cancelled, failed: true, alreadySaved: false,
+            error: "La pestaña cambió, está fijada o ya no está disponible.",
           };
         }
-        return saveUrlThroughRecall(url, {
+        while (paused && !cancelled) await waitWhilePaused();
+        if (cancelled) throw new Error("Cancelado");
+        return saveUrlThroughRecall(item.url, {
           timeoutMs: settings.saveTimeoutMs,
           isCancelled: () => cancelled,
+          beforeSend: async () => {
+            while (paused && !cancelled) await waitWhilePaused();
+            const current = await chrome.tabs.get(item.tabId);
+            return !paused && !cancelled && !(settings.skipPinned && current.pinned) &&
+              tabUrlStillMatchesSaved(current.url, current.pendingUrl, item.url);
+          },
         });
       },
-      closeTab: closeTabIfUnchanged,
+      closeTab: (id, url) => closeTabIfUnchanged(id, url, settings.skipPinned),
       onUpdate: persistState,
       isCancelled: () => cancelled,
       isPaused: () => paused,
       waitWhilePaused,
       now: () => Date.now(),
     },
-  )
-    .then(async (state) => {
-      running = false;
-      paused = false;
-      cancelled = false;
+  );
+  void sweep.catch(async () => {
+    await writes.catch(showError);
+    await recoverInterrupted();
+  }).finally(async () => {
+    try {
       await chrome.alarms.clear("sweeper-tick");
-      await persistState({ ...state, status: "idle" });
-    })
-    .catch(async () => {
-      running = false;
-      paused = false;
-      cancelled = false;
-      await chrome.alarms.clear("sweeper-tick");
-    });
+    } finally {
+      latest = undefined;
+      owner = null;
+      paused = cancelled = false;
+      wakePauseWaiters();
+    }
+  }).catch(showError);
 
-  return { ok: true, state: initial };
+  return { ok: true, state: latest ?? initial };
 }
 
-async function retryFailed(): Promise<ExtensionResponse> {
+// Reserve the runner synchronously and transfer ownership to the background task on success.
+async function exclusive(kind: NonNullable<typeof owner>, work: () => Promise<ExtensionResponse>): Promise<ExtensionResponse> {
+  if (owner) return { ok: false, error: "Ya hay un guardado en curso." };
+  owner = kind;
+  if (kind === "batch") {
+    cancelled = paused = false;
+    latest = undefined;
+  }
+  let started = false;
+  try {
+    const result = await work();
+    started = kind === "batch" && result.ok;
+    return result;
+  } finally {
+    if (!started) owner = null;
+  }
+}
+
+async function retryFailed(autoClose?: boolean): Promise<ExtensionResponse> {
+  await writes;
   const current = await loadRunnerState();
   const retry = retryableItems(current.items);
   if (retry.length === 0) {
     return { ok: false, error: "No hay pestañas fallidas para reintentar." };
   }
-  return startSweep(retry, current.autoClose);
+  return startSweep(retry, autoClose === undefined ? current.autoClose === true : autoClose === true);
 }
 
-async function openSidePanel(): Promise<ExtensionResponse> {
-  const current = await chrome.windows.getCurrent();
+async function openSidePanel(windowId?: number): Promise<ExtensionResponse> {
+  const current = windowId === undefined ? await chrome.windows.getCurrent() : { id: windowId };
   if (typeof current.id !== "number") {
     return { ok: false, error: "No hay una ventana disponible para abrir el panel lateral." };
   }
@@ -237,18 +281,18 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 });
 
-chrome.commands.onCommand.addListener((command) => {
-  if (command === "save-active-tab") {
-    void saveActiveTab();
-    return;
-  }
-  if (command === "open-sweeper") {
-    void openSidePanel();
-  }
+chrome.commands.onCommand.addListener((command, tab) => {
+  const operation = command === "save-active-tab"
+    ? exclusive("single", () => saveActiveTab(tab))
+    : command === "open-sweeper" ? openSidePanel(tab?.windowId) : null;
+  void operation?.then(result => {
+    if (!result.ok) return showError();
+    if (!owner) return chrome.action.setBadgeText({ text: "" });
+  }).catch(showError);
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === "sweeper-tick" && running) {
+  if (alarm.name === "sweeper-tick" && owner === "batch") {
     // Keeps the worker alive-ish during long sequential sweeps.
   }
 });
@@ -259,7 +303,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   const handle = async (): Promise<ExtensionResponse> => {
     switch (message.type) {
       case "SAVE_ACTIVE":
-        return saveActiveTab();
+        return exclusive("single", () => saveActiveTab());
       case "LIST_TABS":
         return {
           ok: true,
@@ -269,30 +313,23 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           }),
         };
       case "START_SWEEP":
-        return startSweep(message.items, message.autoClose);
+        return exclusive("batch", () => startSweep(message.items, message.autoClose === true));
       case "PAUSE_SWEEP":
-        paused = true;
-        {
-          const state = await loadRunnerState();
-          await persistState({ ...state, status: "paused" });
-        }
-        return { ok: true, state: await loadRunnerState() };
       case "RESUME_SWEEP":
-        paused = false;
-        wakePauseWaiters();
-        {
-          const state = await loadRunnerState();
-          if (running) await persistState({ ...state, status: "running" });
-        }
-        return { ok: true, state: await loadRunnerState() };
       case "CANCEL_SWEEP":
-        cancelled = true;
-        paused = false;
-        wakePauseWaiters();
+        if (owner !== "batch" || latest?.status === "idle" || cancelled) {
+          return { ok: false, error: "No hay una limpieza activa." };
+        }
+        cancelled = message.type === "CANCEL_SWEEP";
+        paused = message.type === "PAUSE_SWEEP";
+        if (!paused) wakePauseWaiters();
+        if (!latest) return { ok: true };
+        await persistState(latest);
         return { ok: true, state: await loadRunnerState() };
       case "RETRY_FAILED":
-        return retryFailed();
+        return exclusive("batch", () => retryFailed(message.autoClose));
       case "GET_RUNNER_STATE":
+        await writes;
         return { ok: true, state: await loadRunnerState() };
       case "OPEN_SIDE_PANEL":
         return openSidePanel();
@@ -307,7 +344,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return { ok: true, present: Boolean(message.apiKey.trim()) };
       case "TEST_API_KEY":
         {
-          const result = await testRecallApiKey(await loadApiKey());
+          const result = await testRecallApiKey(message.apiKey || await loadApiKey());
           return result.ok
             ? { ok: true, cardCount: result.cardCount }
             : { ok: false, error: result.error };
@@ -321,9 +358,17 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     }
   };
 
+  // Activating Recall can dismiss the popup before it receives the result.
   void handle()
-    .then(sendResponse)
+    .then(response => {
+      if (message.type === "SAVE_ACTIVE") {
+        if (!response.ok) void showError();
+        else if (!owner) void chrome.action.setBadgeText({ text: "" }).catch(showError);
+      }
+      sendResponse(response);
+    })
     .catch(() => {
+      if (message.type === "SAVE_ACTIVE") void showError();
       sendResponse({
         ok: false,
         error: "No se pudo completar la operación. Vuelve a intentarlo.",

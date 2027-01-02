@@ -10,7 +10,7 @@ describe("url normalize", () => {
     expect(
       urlsEquivalent("https://youtu.be/dQw4w9wgGcQ", "https://www.youtube.com/watch?v=dQw4w9wgGcQ&t=12"),
     ).toBe(true);
-    expect(sourceUrlContainsNeedle("https://youtu.be/dQw4w9wgGcQ")).toBe("watch?v=dQw4w9wgGcQ");
+    expect(sourceUrlContainsNeedle("https://youtu.be/dQw4w9wgGcQ")).toBe("dQw4w9wgGcQ");
   });
 
   it("strips tracking params and trailing slashes", () => {

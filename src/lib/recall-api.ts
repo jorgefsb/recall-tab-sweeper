@@ -77,10 +77,12 @@ export async function recallGetJson<T>(
   let lastError: Error | null = null;
 
   for (const base of bases) {
+    if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
     const url = `${base}${pathAndQuery.startsWith("/") ? pathAndQuery : `/${pathAndQuery}`}`;
     const timeout = abortAfter(timeoutMs, options.signal);
     try {
       const response = await fetchImpl(url, {
+        method: "GET",
         headers: headers(options.apiKey),
         signal: timeout.signal,
       });
@@ -122,6 +124,7 @@ export async function testRecallApiKey(
       apiKey: trimmed,
       fetchImpl,
     });
+    if (!Array.isArray(data.results)) return { ok: false, error: "Respuesta inválida de Recall." };
     return { ok: true, cardCount: data.total_count };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -129,7 +132,7 @@ export async function testRecallApiKey(
 }
 
 export function cardMatchesUrl(card: RecallCard, pageUrl: string): boolean {
-  if (!card.source_url) return false;
+  if (typeof card?.id !== "string" || !card.id.trim() || typeof card.source_url !== "string" || !card.source_url) return false;
   return urlsEquivalent(card.source_url, pageUrl);
 }
 
@@ -139,20 +142,25 @@ export async function findCardBySourceUrl(
   notBeforeIso?: string,
 ): Promise<RecallCard | null> {
   const needle = encodeURIComponent(sourceUrlContainsNeedle(pageUrl));
-  const { data } = await recallGetJson<CardsPage>(
-    `/cards?source_url_contains=${needle}&limit=50`,
-    options,
-  );
-  const match = (data.results ?? []).find((card) => {
-    if (!cardMatchesUrl(card, pageUrl)) return false;
-    if (!notBeforeIso || !card.created_at) return true;
-    const created = Date.parse(card.created_at);
-    const cutoff = Date.parse(notBeforeIso);
-    return Number.isNaN(created) || Number.isNaN(cutoff)
-      ? card.created_at >= notBeforeIso
-      : created >= cutoff;
-  });
-  return match ?? null;
+  const seen = new Set<string>();
+  let cursor = "";
+  for (let page = 0; page < 10; page++) {
+    const suffix = cursor ? "&cursor=" + encodeURIComponent(cursor) : "";
+    const { data } = await recallGetJson<CardsPage>(
+      `/cards?source_url_contains=${needle}&limit=50${suffix}`, options,
+    );
+    if (!Array.isArray(data.results)) throw new Error("Respuesta inválida de Recall.");
+    const match = data.results.find(card => {
+      if (!cardMatchesUrl(card, pageUrl)) return false;
+      if (!notBeforeIso || !card.created_at) return true;
+      return Date.parse(card.created_at) >= Date.parse(notBeforeIso);
+    });
+    if (match) return match;
+    if (!data.next_cursor || data.has_more === false || seen.has(data.next_cursor)) break;
+    cursor = data.next_cursor;
+    seen.add(cursor);
+  }
+  return null;
 }
 
 export interface PollForCardOptions extends RecallApiClientOptions {
@@ -177,12 +185,13 @@ export async function pollForCard(options: PollForCardOptions): Promise<{
   const deadline = now() + options.timeoutMs;
 
   while (now() < deadline) {
-    if (options.isCancelled?.()) {
+    if (options.isCancelled?.() || options.signal?.aborted) {
       return { card: null, timedOut: false, cancelled: true };
     }
     const remaining = deadline - now();
     if (remaining <= 0) break;
     const cancelCtl = new AbortController();
+    const deadlineTimer = setTimeout(() => cancelCtl.abort(), remaining);
     const onParentAbort = (): void => cancelCtl.abort();
     if (options.signal) {
       if (options.signal.aborted) cancelCtl.abort();
@@ -201,14 +210,17 @@ export async function pollForCard(options: PollForCardOptions): Promise<{
         },
         options.notBeforeIso,
       );
+      if (options.isCancelled?.() || options.signal?.aborted) return { card: null, timedOut: false, cancelled: true };
+      if (now() >= deadline) break;
       if (card) return { card, timedOut: false, cancelled: false };
     } catch (error) {
       if (error instanceof ApiKeyRejectedError) throw error;
-      if (options.isCancelled?.()) {
+      if (options.isCancelled?.() || options.signal?.aborted) {
         return { card: null, timedOut: false, cancelled: true };
       }
     } finally {
       clearInterval(cancelTick);
+      clearTimeout(deadlineTimer);
       options.signal?.removeEventListener("abort", onParentAbort);
     }
     const waitFor = Math.min(intervalMs, deadline - now());

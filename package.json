@@ -1,6 +1,6 @@
 {
   "name": "recall-tab-sweeper",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "private": true,
   "description": "Chrome and Edge extension that saves open tabs through Recall one by one and closes them only after a confirmed save.",
   "type": "module",

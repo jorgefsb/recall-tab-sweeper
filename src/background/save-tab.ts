@@ -42,18 +42,35 @@ async function sendSaveToRecallApp(
   tabId: number,
   url: string,
   timeoutMs: number,
+  confirmViaApi: boolean,
+  canSend: () => Promise<boolean>,
 ): Promise<{ ok: boolean; outcome?: string; detail?: string; error?: string }> {
   const deadline = Date.now() + 8_000;
   while (Date.now() < deadline) {
+    if (!(await canSend())) return { ok: false, error: "Se detuvo el envío. Comprueba la pestaña." };
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const response = await chrome.tabs.sendMessage(tabId, {
+      const delivery = chrome.tabs.sendMessage(tabId, {
         type: "RECALL_APP_SAVE",
         url,
         timeoutMs,
+        confirmViaApi,
       });
-      return response as { ok: boolean; outcome?: string; detail?: string; error?: string };
-    } catch {
+      // Bound a stuck channel without assuming that delivery failed.
+      const response = await Promise.race([
+        delivery,
+        new Promise<undefined>(resolve => {
+          timer = setTimeout(() => resolve(undefined), timeoutMs + 1000);
+        }),
+      ]);
+      return response ?? { ok: false, error: "Recall no respondió. Verifica el guardado." };
+    } catch (error) {
+      if (!(error instanceof Error && /Receiving end does not exist\.?$/i.test(error.message))) {
+        return { ok: false, error: "Se perdió la respuesta de Recall. Verifica el guardado." };
+      }
       await new Promise((r) => setTimeout(r, 250));
+    } finally {
+      clearTimeout(timer);
     }
   }
   return { ok: false, error: "La pestaña de Recall no respondió." };
@@ -64,6 +81,7 @@ export async function saveUrlThroughRecall(
   options: {
     timeoutMs?: number;
     isCancelled?: () => boolean;
+    beforeSend?: () => Promise<boolean>;
   } = {},
 ): Promise<SaveResult> {
   if (!isSavableUrl(pageUrl)) {
@@ -82,7 +100,7 @@ export async function saveUrlThroughRecall(
   const apiKey = (await loadApiKey()).trim();
   const cancelled = () => Boolean(options.isCancelled?.());
 
-  if (apiKey) {
+  if (apiKey && !cancelled()) {
     try {
       const existing = await findCardBySourceUrl(pageUrl, { apiKey });
       if (existing) {
@@ -142,10 +160,15 @@ export async function saveUrlThroughRecall(
     };
   }
 
-  const ui = await sendSaveToRecallApp(recallTab.id, pageUrl, Math.min(timeoutMs, 60_000));
-
-  if (typeof previousId === "number") {
-    await chrome.tabs.update(previousId, { active: true }).catch(() => undefined);
+  const submittedAt = isoSkew(Date.now());
+  let ui;
+  try {
+    ui = await sendSaveToRecallApp(recallTab.id, pageUrl, Math.min(timeoutMs, 60_000), Boolean(apiKey),
+      async () => !cancelled() && (!options.beforeSend || await options.beforeSend()) && !cancelled());
+  } finally {
+    if (typeof previousId === "number") {
+      await chrome.tabs.update(previousId, { active: true }).catch(() => undefined);
+    }
   }
 
   if (cancelled()) {
@@ -162,7 +185,7 @@ export async function saveUrlThroughRecall(
   const uiConfirmed = ui.ok && (ui.outcome === "saved" || ui.outcome === "duplicate");
   const uiSignedOut = ui.outcome === "signed-out" || /sign in/i.test(ui.error ?? ui.detail ?? "");
 
-  if (uiSignedOut) {
+  if (uiSignedOut || ui.ok !== true || (!uiConfirmed && ui.outcome !== "submitted")) {
     return {
       confirmed: false,
       timedOut: false,
@@ -179,7 +202,7 @@ export async function saveUrlThroughRecall(
       pageUrl,
       timeoutMs: uiConfirmed ? Math.min(20_000, timeoutMs) : timeoutMs,
       isCancelled: cancelled,
-      notBeforeIso: isoSkew(Date.now()),
+      notBeforeIso: submittedAt,
     });
     if (polled.cancelled) {
       return {

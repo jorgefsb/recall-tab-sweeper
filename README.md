@@ -38,7 +38,7 @@ Sign in to Recall in the same browser profile at [app.getrecall.ai](https://app.
 - Keyboard shortcut (default): **Alt+Shift+S**  
   Change it at `chrome://extensions/shortcuts` or `edge://extensions/shortcuts`
 
-Recall’s own extension uses Alt+S. This one uses Alt+Shift+S on purpose.
+The popup warns when a shortcut is unassigned. A **!** badge signals a failed command or save.
 
 ## Batch mode (En bloque / Tab Sweeper)
 
@@ -74,7 +74,7 @@ This extension therefore:
 
 Create an API key in Recall: **Settings → API & MCP**. Keys start with `sk_`. The key is stored in `chrome.storage.local` on this device only — never in `sync`, never in the repo.
 
-Without a key, the extension can still use Recall’s **on-screen** confirmation (for example “Saved to Recall” or “already in your library”). Only **new** UI copy after the save click counts — a leftover toast from an earlier tab cannot confirm the next one. Ambiguous UI is treated as failure. You can turn UI-only mode off in Settings so a key is required.
+Automatic closure requires a matching API card. Without a key, tabs stay open and the extension can still use Recall’s **on-screen** confirmation (for example “Saved to Recall” or “already in your library”). Only **new** UI copy after the save click counts — a leftover toast from an earlier tab cannot confirm the next one. Ambiguous UI is treated as failure. You can turn UI-only mode off in Settings so a key is required.
 
 ### Limitations
 
@@ -85,9 +85,9 @@ Without a key, the extension can still use Recall’s **on-screen** confirmation
 
 ## Safety guarantees
 
-- A tab is closed only after `saveConfirmed && autoClose && !failed && !timedOut && !cancelled`.
+- A tab is closed only after `matchingApiCard && saveConfirmed && autoClose && !failed && !timedOut && !cancelled`.
 - Timeouts, UI misses, HTTP errors, and cancel **never** close the tab.
-- After a confirmed save, the tab is closed only if it still shows the saved URL (`url` or `pendingUrl`). A navigation in between keeps it open.
+- Immediately before requesting closure, the extension checks that the current URL and any pending URL match the selected address exactly, including its fragment. The browser processes the check and the close request separately.
 - The queue is strictly sequential. The next tab does not start until the current one has settled, plus the pacing delay.
 - Duplicate URLs already in Recall count as confirmed (idempotent); they may be closed if auto-close is on, because the knowledge is already there.
 

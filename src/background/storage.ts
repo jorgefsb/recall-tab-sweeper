@@ -6,8 +6,15 @@ export async function loadSettings(): Promise<Settings> {
   return parseSettings(stored[SETTINGS_SYNC_KEY]);
 }
 
-export async function saveSettings(settings: Settings): Promise<Settings> {
-  const parsed = parseSettings(settings);
+let settingsWrites = Promise.resolve();
+export function saveSettings(settings: Partial<Settings>): Promise<Settings> {
+  const result = settingsWrites.then(() => patchSettings(settings));
+  settingsWrites = result.then(() => undefined, () => undefined);
+  return result;
+}
+
+async function patchSettings(settings: Partial<Settings>): Promise<Settings> {
+  const parsed = parseSettings({ ...await loadSettings(), ...settings });
   await chrome.storage.sync.set({ [SETTINGS_SYNC_KEY]: parsed });
   return parsed;
 }

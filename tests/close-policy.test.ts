@@ -87,7 +87,7 @@ describe("close policy", () => {
         undefined,
         "https://example.com/a?utm_source=x",
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       tabUrlStillMatchesSaved("https://other.example/", undefined, "https://example.com/a"),
     ).toBe(false);
@@ -98,7 +98,7 @@ describe("close policy", () => {
         "https://example.com/a",
         "https://example.com/a",
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("marks failed and cancelled statuses as not closeable", () => {

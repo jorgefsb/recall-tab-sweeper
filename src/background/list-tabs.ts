@@ -10,6 +10,7 @@ export async function listCandidateTabs(options: {
   const tabs = await chrome.tabs.query(query);
   return tabs
     .filter((tab) => typeof tab.id === "number")
+    .filter(tab => tab.pendingUrl === undefined || tab.pendingUrl === tab.url)
     .map((tab) => {
       const classified = classifyTab(tab, { skipPinned: options.skipPinned });
       return {

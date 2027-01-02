@@ -117,11 +117,11 @@ export function statusLabel(status: SweepItemStatus): string {
     case "saved-closed":
       return "Guardada y cerrada";
     case "saved-kept":
-      return "Guardada, sigue abierta";
+      return "Guardada, sin cierre automático";
     case "failed-kept":
-      return "Falló, sigue abierta";
+      return "Guardado sin confirmar";
     case "cancelled-kept":
-      return "Cancelada, sigue abierta";
+      return "Cancelada";
     default: {
       const _never: never = status;
       return _never;

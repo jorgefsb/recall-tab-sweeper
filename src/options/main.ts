@@ -66,15 +66,15 @@ document.getElementById("save-key")?.addEventListener("click", async () => {
   await boot();
 });
 document.getElementById("clear-key")?.addEventListener("click", async () => {
-  await send({ type: "SET_API_KEY", apiKey: "" });
+  const result = await send({ type: "SET_API_KEY", apiKey: "" });
+  if (!result.ok) return setMessage(result.error, "fail");
   (document.getElementById("api-key") as HTMLInputElement).value = "";
   setMessage("Se quitó la llave de API.", "ok");
   await boot();
 });
 document.getElementById("test-key")?.addEventListener("click", async () => {
   const pending = (document.getElementById("api-key") as HTMLInputElement).value.trim();
-  if (pending) await send({ type: "SET_API_KEY", apiKey: pending });
-  const result = await send<ExtensionResponse>({ type: "TEST_API_KEY" });
+  const result = await send<ExtensionResponse>({ type: "TEST_API_KEY", apiKey: pending });
   if (!result.ok) {
     setMessage(result.error, "fail");
     return;

@@ -56,22 +56,10 @@ export async function runSequentialSweep(
   await emit(state, deps);
 
   for (let index = 0; index < state.items.length; index += 1) {
+    while (deps.isPaused() && !deps.isCancelled()) await deps.waitWhilePaused();
     if (deps.isCancelled()) {
       markRemainingCancelled(state, index);
-      state.status = "idle";
-      state.currentId = null;
-      await emit(state, deps);
-      return state;
-    }
-
-    await deps.waitWhilePaused();
-
-    if (deps.isCancelled()) {
-      markRemainingCancelled(state, index);
-      state.status = "idle";
-      state.currentId = null;
-      await emit(state, deps);
-      return state;
+      break;
     }
 
     const item = state.items[index];
@@ -82,6 +70,11 @@ export async function runSequentialSweep(
     state.status = deps.isPaused() ? "paused" : "running";
     await emit(state, deps);
 
+    while (deps.isPaused() && !deps.isCancelled()) await deps.waitWhilePaused();
+    if (deps.isCancelled()) {
+      markRemainingCancelled(state, index);
+      break;
+    }
     let result: SaveResult;
     try {
       result = await deps.save(item);
@@ -96,11 +89,8 @@ export async function runSequentialSweep(
       };
     }
 
-    if (deps.isCancelled() && !result.confirmed) {
-      result = { ...result, cancelled: true, confirmed: false };
-    } else if (deps.isCancelled()) {
-      result = { ...result, cancelled: true };
-    }
+    while (deps.isPaused() && !deps.isCancelled()) await deps.waitWhilePaused();
+    if (deps.isCancelled()) result = { ...result, cancelled: true };
 
     const close = shouldCloseTab({
       saveConfirmed: result.confirmed,
@@ -111,7 +101,7 @@ export async function runSequentialSweep(
     });
 
     let closed = false;
-    if (close) {
+    if (close && result.cardId) {
       try {
         await deps.closeTab(item.tabId, result.savedUrl ?? item.url);
         closed = true;

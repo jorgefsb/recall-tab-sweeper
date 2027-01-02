@@ -129,7 +129,8 @@ async function refreshTabs(): Promise<void> {
 async function persistSettingsPatch(patch: Partial<Settings>): Promise<void> {
   if (!settings) return;
   settings = { ...settings, ...patch };
-  await send({ type: "SAVE_SETTINGS", settings });
+  const response = await send({ type: "SAVE_SETTINGS", settings: patch });
+  if (!response.ok) throw new Error(response.error);
 }
 
 async function onStart(): Promise<void> {
@@ -168,6 +169,7 @@ async function pollState(): Promise<void> {
     type: "GET_RUNNER_STATE",
   });
   if (response.ok) renderProgress(response.state);
+  else setMessage(response.error, "fail");
 }
 
 async function boot(): Promise<void> {
@@ -196,41 +198,54 @@ $("select-none").addEventListener("click", () => {
   renderTabs();
 });
 $("all-windows").addEventListener("change", () => {
-  void persistSettingsPatch({ allWindows: ($("all-windows") as HTMLInputElement).checked });
-  void refreshTabs();
+  void persistSettingsPatch({ allWindows: ($("all-windows") as HTMLInputElement).checked }).catch(reportFailure);
+  void refreshTabs().catch(reportFailure);
 });
 $("skip-pinned").addEventListener("change", () => {
-  void persistSettingsPatch({ skipPinned: ($("skip-pinned") as HTMLInputElement).checked });
-  void refreshTabs();
+  void persistSettingsPatch({ skipPinned: ($("skip-pinned") as HTMLInputElement).checked }).catch(reportFailure);
+  void refreshTabs().catch(reportFailure);
 });
 $("auto-close").addEventListener("change", () => {
   void persistSettingsPatch({
     autoCloseAfterBatchSave: ($("auto-close") as HTMLInputElement).checked,
-  });
+  }).catch(reportFailure);
 });
 $("pacing").addEventListener("change", () => {
-  void persistSettingsPatch({ pacingMs: Number(($("pacing") as HTMLInputElement).value) });
+  void persistSettingsPatch({ pacingMs: Number(($("pacing") as HTMLInputElement).value) }).catch(reportFailure);
 });
 $("start").addEventListener("click", () => {
-  void onStart();
+  void onStart().catch(reportFailure);
 });
+function reportFailure(): void {
+  setMessage("No se pudo completar la operación. Vuelve a intentarlo.", "fail");
+}
+
+async function control(type: string): Promise<void> {
+  const response = await send(type === "RETRY_FAILED"
+    ? { type, autoClose: ($("auto-close") as HTMLInputElement).checked }
+    : { type });
+  if (!response.ok) return setMessage(response.error, "fail");
+  setMessage("");
+  await pollState();
+}
+
 $("pause").addEventListener("click", () => {
-  void send({ type: "PAUSE_SWEEP" });
+  void control("PAUSE_SWEEP").catch(reportFailure);
 });
 $("resume").addEventListener("click", () => {
-  void send({ type: "RESUME_SWEEP" });
+  void control("RESUME_SWEEP").catch(reportFailure);
 });
 $("cancel").addEventListener("click", () => {
-  void send({ type: "CANCEL_SWEEP" });
+  void control("CANCEL_SWEEP").catch(reportFailure);
 });
 $("retry").addEventListener("click", () => {
-  void send({ type: "RETRY_FAILED" });
+  void control("RETRY_FAILED").catch(reportFailure);
 });
 $("open-settings").addEventListener("click", () => {
   void chrome.runtime.openOptionsPage();
 });
 
-void boot();
+void boot().catch(reportFailure);
 setInterval(() => {
-  void pollState();
+  void pollState().catch(reportFailure);
 }, 700);

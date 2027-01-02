@@ -1,5 +1,4 @@
 import type { CloseDecisionInput, SaveResult, SweepItemStatus } from "./types";
-import { urlsEquivalent } from "./url-normalize";
 
 /**
  * Hard safety invariant: a tab is closed only after Recall confirmed the save
@@ -31,9 +30,7 @@ export function tabUrlStillMatchesSaved(
   pendingUrl: string | undefined,
   savedUrl: string,
 ): boolean {
-  const live = pendingUrl || currentUrl;
-  if (!live) return false;
-  return urlsEquivalent(live, savedUrl);
+  return Boolean(savedUrl) && currentUrl === savedUrl && (pendingUrl === undefined || pendingUrl === savedUrl);
 }
 
 export function canCloseFromStatus(status: SweepItemStatus): boolean {

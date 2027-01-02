@@ -18,12 +18,13 @@
         <h1>Recall Tab Sweeper</h1>
       </div>
       <p class="tiny" id="active-tab">Revisando la pestaña activa…</p>
-      <button class="btn primary" id="save-active">Guardar esta pestaña</button>
+      <button class="btn primary" id="save-active" disabled>Guardar esta pestaña</button>
       <label class="toggle">
-        <input type="checkbox" id="close-after-save" />
-        <span>Cerrar la pestaña después de guardarla</span>
+        <input type="checkbox" id="close-after-save" disabled />
+        <span>Cerrar después de guardar (requiere API)</span>
       </label>
       <div class="banner" id="result" hidden></div>
+      <p class="tiny" id="shortcut-warning" hidden></p>
       <hr style="border: 0; border-top: 1px solid var(--line); margin: 4px 0" />
       <div>
         <div class="kicker">Varias pestañas</div>
@@ -32,7 +33,7 @@
           La limpieza continúa en el panel lateral aunque cierres esta ventana.
         </p>
       </div>
-      <button class="btn" id="open-sweeper">Abrir el panel de limpieza</button>
+      <button class="btn" id="open-sweeper" disabled>Abrir el panel de limpieza</button>
       <button class="btn ghost" id="open-settings">Configuración</button>
     </div>
     <script type="module" src="./main.ts"></script>

@@ -10,7 +10,6 @@ const TRACKING_PARAMS = new Set([
   "mc_cid",
   "mc_eid",
   "igshid",
-  "si",
 ]);
 
 function isYouTubeHost(hostname: string): boolean {
@@ -25,12 +24,13 @@ function isYouTubeHost(hostname: string): boolean {
 
 function youtubeVideoId(url: URL): string | null {
   if (url.hostname === "youtu.be") {
-    const id = url.pathname.split("/").filter(Boolean)[0];
+    const id = url.pathname.match(/^\/([^/]+)$/)?.[1];
     return id || null;
   }
-  if (url.pathname.startsWith("/watch")) {
+  if (url.pathname === "/watch") {
     return url.searchParams.get("v");
   }
+  if (url.pathname.split("/").length !== 3) return null;
   if (url.pathname.startsWith("/shorts/")) {
     return url.pathname.split("/")[2] || null;
   }
@@ -45,7 +45,6 @@ function youtubeVideoId(url: URL): string | null {
 
 export function canonicalizeUrl(raw: string): string {
   const url = new URL(raw);
-  url.hash = "";
   url.hostname = url.hostname.toLowerCase();
   if (
     (url.protocol === "http:" && url.port === "80") ||
@@ -56,9 +55,9 @@ export function canonicalizeUrl(raw: string): string {
   if (url.pathname.length > 1 && url.pathname.endsWith("/")) {
     url.pathname = url.pathname.slice(0, -1);
   }
-  if (isYouTubeHost(url.hostname)) {
+  if (isYouTubeHost(url.hostname) && !url.port && !url.hash && !url.username && !url.password) {
     const id = youtubeVideoId(url);
-    if (id) {
+    if (id && /^[a-zA-Z0-9_-]{11}$/.test(id)) {
       return `https://www.youtube.com/watch?v=${id}`;
     }
   }
@@ -87,11 +86,10 @@ export function sourceUrlContainsNeedle(raw: string): string {
     const canonical = canonicalizeUrl(raw);
     const url = new URL(canonical);
     if (isYouTubeHost(url.hostname)) {
-      const id = url.searchParams.get("v");
-      if (id) return `watch?v=${id}`;
+      const id = youtubeVideoId(url);
+      if (id) return id.slice(0, 500);
     }
-    let needle = `${url.hostname}${url.pathname}`;
-    if (url.search) needle += url.search;
+    let needle = url.host + (url.pathname === "/" ? "" : url.pathname);
     if (needle.length > 500) needle = needle.slice(0, 500);
     return needle.length > 0 ? needle : url.hostname;
   } catch {
